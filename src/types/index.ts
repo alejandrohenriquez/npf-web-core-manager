@@ -34,7 +34,7 @@ export interface ProjectRepository {
   id: string;
   project_id: string;
   name: string;
-  repo_type: 'SERVICE' | 'BFF' | 'LIB' | 'WEB' | 'DOC' | 'INFRA' | 'MCP' | 'TEMPLATE' | 'OTHER';
+  repo_type: 'SERVICE' | 'WORKER' | 'JOB' | 'CLI' | 'BFF' | 'LIB' | 'WEB' | 'DOC' | 'INFRA' | 'MCP' | 'TOOL' | 'TEMPLATE' | 'OTHER';
   repo_path?: string;
   specs_count: number;
   specs_inventory: string[];

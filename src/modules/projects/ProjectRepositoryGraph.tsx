@@ -267,7 +267,7 @@ export const ProjectRepositoryGraph: React.FC<ProjectRepositoryGraphProps> = ({
     );
   }
 
-  const legendTypes = ['WEB', 'DOC', 'BFF', 'SERVICE', 'INFRA', 'MCP', 'OTHER', 'UNRESOLVED'];
+  const legendTypes = ['WEB', 'DOC', 'BFF', 'SERVICE', 'WORKER', 'JOB', 'CLI', 'INFRA', 'MCP', 'OTHER', 'UNRESOLVED'];
 
   return (
     <div className="space-y-3">

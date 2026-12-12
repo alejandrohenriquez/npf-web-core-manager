@@ -16,6 +16,27 @@ export const REPO_TYPE_STYLES: Record<string, RepoTypeStyle> = {
     dotClass: 'bg-indigo-500',
     strokeHex: '#6366f1',
   },
+  WORKER: {
+    label: 'WORKER',
+    cardClass: 'bg-orange-100 border-orange-500 text-orange-900',
+    badgeClass: 'bg-orange-100 text-orange-800',
+    dotClass: 'bg-orange-500',
+    strokeHex: '#f97316',
+  },
+  JOB: {
+    label: 'JOB',
+    cardClass: 'bg-fuchsia-100 border-fuchsia-500 text-fuchsia-900',
+    badgeClass: 'bg-fuchsia-100 text-fuchsia-800',
+    dotClass: 'bg-fuchsia-500',
+    strokeHex: '#d946ef',
+  },
+  CLI: {
+    label: 'CLI',
+    cardClass: 'bg-cyan-100 border-cyan-500 text-cyan-900',
+    badgeClass: 'bg-cyan-100 text-cyan-800',
+    dotClass: 'bg-cyan-500',
+    strokeHex: '#06b6d4',
+  },
   BFF: {
     label: 'BFF',
     cardClass: 'bg-purple-100 border-purple-500 text-purple-900',
@@ -97,8 +118,8 @@ export function computeEdgeStrokeWidth(endpointsCount: number, maxEndpoints: num
 const LAYER_ORDER: string[][] = [
   ['WEB', 'DOC'],
   ['BFF', 'OTHER'],
-  ['SERVICE'],
-  ['INFRA', 'MCP'],
+  ['SERVICE', 'WORKER', 'JOB'],
+  ['INFRA', 'MCP', 'CLI'],
   ['UNRESOLVED'],
 ];
 
