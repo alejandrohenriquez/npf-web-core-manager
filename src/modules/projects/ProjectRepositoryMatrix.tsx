@@ -32,7 +32,7 @@ export const ProjectRepositoryMatrix: React.FC<ProjectRepositoryMatrixProps> = (
   };
 
   return (
-    <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+    <div data-container="repo-matrix" className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
       <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
         <thead className="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
           <tr>

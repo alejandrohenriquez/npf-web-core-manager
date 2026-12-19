@@ -590,9 +590,9 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
   };
 
   return (
-    <div className="flex flex-col gap-4 pb-8">
+    <div data-container="cockpit-view" className="flex flex-col gap-4 pb-8">
       {/* Clean Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-4 py-2.5 shadow-sm">
+      <div data-container="cockpit-header" className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-4 py-2.5 shadow-sm">
         <div className="flex items-center space-x-3 min-w-0">
           <Link to="/" className="p-1.5 rounded-lg hover:bg-slate-100 transition text-slate-500">
             <ArrowLeft className="w-4 h-4" />
@@ -628,9 +628,10 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
       </div>
 
       {/* ZONA 1: Franja Superior — Semáforo de Estado y Bloqueos Reales (4 KPIs) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+      <div data-container="cockpit-kpis" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         {/* KPI 1: Atención Humana */}
         <Card
+          data-container="cockpit-kpi-human-attention"
           className={`p-4 border shadow-sm transition ${
             humanAttention.total === 0
               ? 'bg-emerald-50/70 border-emerald-200'
@@ -691,6 +692,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
 
         {/* KPI 2: Estado del Motor */}
         <Card
+          data-container="cockpit-kpi-engine-health"
           className={`p-4 border shadow-sm ${
             isStalled
               ? 'bg-amber-50/70 border-amber-300'
@@ -762,7 +764,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
         </Card>
 
         {/* KPI 3: Pendientes (Backlog) */}
-        <Card className="p-4 border border-slate-200 bg-white shadow-sm">
+        <Card data-container="cockpit-kpi-queue" className="p-4 border border-slate-200 bg-white shadow-sm">
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -784,7 +786,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
         </Card>
 
         {/* KPI 4: Velocidad (24h / 7d) */}
-        <Card className="p-4 border border-slate-200 bg-white shadow-sm">
+        <Card data-container="cockpit-kpi-velocity" className="p-4 border border-slate-200 bg-white shadow-sm">
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -822,9 +824,9 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
       </div>
 
       {/* ZONA 2: Bloque Central — Progreso Global + Pulso de Velocidad */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div data-container="cockpit-metrics-row" className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Panel A: Progreso del Proyecto */}
-        <Card className="lg:col-span-5 p-4 border border-slate-200 bg-white shadow-sm flex flex-col justify-between gap-3">
+        <Card data-container="cockpit-progress-panel" className="lg:col-span-5 p-4 border border-slate-200 bg-white shadow-sm flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold text-slate-900">Progreso del Proyecto</h2>
@@ -944,7 +946,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
         </Card>
 
         {/* Panel B: Pulso de Velocidad (Throughput) */}
-        <Card className="lg:col-span-7 p-4 border border-slate-200 bg-white shadow-sm flex flex-col justify-between gap-3">
+        <Card data-container="cockpit-throughput-panel" className="lg:col-span-7 p-4 border border-slate-200 bg-white shadow-sm flex flex-col justify-between gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <BarChart3 className="w-4 h-4 text-indigo-600" />
@@ -1090,9 +1092,10 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
       </div>
 
       {/* ZONA 3: Foco Activo (#1) + Bandeja de Bloqueos Colapsable */}
-      <div className="space-y-2.5">
+      <div data-container="cockpit-focus-section" className="space-y-2.5">
         {selectedNext ? (
           <div
+            data-container="cockpit-active-focus-banner"
             className={`rounded-xl border px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-4 ${
               isStalled
                 ? 'border-amber-300 bg-gradient-to-r from-amber-50 via-white to-amber-50/40'
@@ -1232,7 +1235,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
             </div>
           </div>
         ) : (
-          <div className="rounded-xl border border-amber-200 bg-amber-50/90 px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-3">
+          <div data-container="cockpit-stalled-banner" className="rounded-xl border border-amber-200 bg-amber-50/90 px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0 flex-1">
               <div className="h-9 w-9 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0">
                 <AlertTriangle className="w-4 h-4" />
@@ -1276,7 +1279,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
         )}
 
         {/* Bandeja de Bloqueos Colapsable */}
-        <Card className="border-slate-200 bg-white overflow-hidden shadow-sm">
+        <Card data-container="cockpit-blockers-tray" className="border-slate-200 bg-white overflow-hidden shadow-sm">
           <div className="px-4 py-2 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
             <button
               type="button"
@@ -1357,9 +1360,9 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
       </div>
 
       {/* ZONA 4: Dos Columnas Inferiores */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div data-container="cockpit-columns" className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Columna Izquierda: Pendientes Agrupados */}
-        <Card className="lg:col-span-6 border-slate-200 bg-white flex flex-col overflow-hidden shadow-sm">
+        <Card data-container="cockpit-pending-queue-panel" className="lg:col-span-6 border-slate-200 bg-white flex flex-col overflow-hidden shadow-sm">
           <div className="shrink-0 px-4 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center space-x-2">
               <Play className="w-4 h-4 text-indigo-600" />
@@ -1522,7 +1525,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
         </Card>
 
         {/* Columna Derecha: Actividad y Cierres Recientes */}
-        <Card className="lg:col-span-6 border-slate-200 bg-white flex flex-col overflow-hidden shadow-sm">
+        <Card data-container="cockpit-recent-closures-panel" className="lg:col-span-6 border-slate-200 bg-white flex flex-col overflow-hidden shadow-sm">
           <div className="shrink-0 px-4 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center space-x-2">
               <Sparkles className="w-4 h-4 text-emerald-600" />

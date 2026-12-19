@@ -17,7 +17,7 @@ export const BoardKanbanView: React.FC<BoardKanbanViewProps> = ({ stories, onSto
   ];
 
   return (
-    <div className="overflow-x-auto pb-4">
+    <div data-container="board-kanban" className="overflow-x-auto pb-4">
       <div className="grid grid-cols-1 md:grid-cols-[repeat(5,minmax(280px,1fr))] gap-4 items-start">
         {columns.map((col) => {
           const colStories = stories.filter((s) => s.status === col.id);
@@ -25,6 +25,7 @@ export const BoardKanbanView: React.FC<BoardKanbanViewProps> = ({ stories, onSto
           return (
             <div
               key={col.id}
+              data-container={`board-column-${col.id.toLowerCase()}`}
               className="flex flex-col rounded-xl bg-slate-100/70 p-3 min-h-[500px] border border-slate-200"
             >
               {/* Column Header */}

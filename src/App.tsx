@@ -29,6 +29,9 @@ import { changesService } from './services/changesService';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, HelpCircle, Layers, ArrowLeft, RefreshCw, CheckSquare, FileText, Activity } from 'lucide-react';
 import { Story, Change } from './types';
+import { RequireAuth } from './modules/auth/RequireAuth';
+import { RedirectIfAuthenticated } from './modules/auth/RedirectIfAuthenticated';
+import { LoginView } from './modules/auth/LoginView';
 
 // ==========================================
 // 1. Dashboard View
@@ -60,9 +63,9 @@ function DashboardView() {
   const activeProjectsCount = projects.filter((p) => p.status === 'ACTIVE').length;
 
   return (
-    <div className="space-y-8">
+    <div data-container="dashboard-view" className="space-y-8">
       {/* Top Header & KPIs */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div data-container="dashboard-header" className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Dashboard de Proyectos</h1>
           <p className="text-sm text-slate-500">
@@ -77,8 +80,8 @@ function DashboardView() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="p-5 rounded-xl bg-white border border-slate-200 shadow-sm flex items-center justify-between">
+      <div data-container="dashboard-kpis" className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div data-container="dashboard-kpi-questions" className="p-5 rounded-xl bg-white border border-slate-200 shadow-sm flex items-center justify-between">
           <div>
             <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Preguntas Pendientes</div>
             <div className="text-3xl font-bold text-slate-900 mt-1">{totalOpenQuestions}</div>
@@ -96,7 +99,7 @@ function DashboardView() {
           )}
         </div>
 
-        <div className="p-5 rounded-xl bg-white border border-slate-200 shadow-sm flex items-center justify-between">
+        <div data-container="dashboard-kpi-projects" className="p-5 rounded-xl bg-white border border-slate-200 shadow-sm flex items-center justify-between">
           <div>
             <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Proyectos Activos</div>
             <div className="text-3xl font-bold text-slate-900 mt-1">{activeProjectsCount}</div>
@@ -106,7 +109,7 @@ function DashboardView() {
           </div>
         </div>
 
-        <div className="p-5 rounded-xl bg-white border border-slate-200 shadow-sm flex items-center justify-between">
+        <div data-container="dashboard-kpi-sync" className="p-5 rounded-xl bg-white border border-slate-200 shadow-sm flex items-center justify-between">
           <div>
             <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Estado de Sincronización</div>
             <div className="text-sm font-medium text-emerald-600 mt-2 flex items-center space-x-1.5">
@@ -118,7 +121,7 @@ function DashboardView() {
       </div>
 
       {/* Projects Grid */}
-      <div>
+      <div data-container="dashboard-projects-section">
         <h2 className="text-lg font-bold text-slate-900 mb-4">Tus Proyectos</h2>
         {isLoading ? (
           <div className="p-12 text-center text-slate-400">Cargando proyectos...</div>
@@ -127,7 +130,7 @@ function DashboardView() {
             No tienes proyectos registrados aún. ¡Crea el primero!
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div data-container="dashboard-projects-grid" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {projects.map((proj) => (
               <ProjectDashboardCard key={proj.id} project={proj} />
             ))}
@@ -136,7 +139,7 @@ function DashboardView() {
       </div>
 
       {/* New Project Dialog */}
-      <Dialog open={isNewProjectOpen} onClose={() => setIsNewProjectOpen(false)} title="Registrar Nuevo Proyecto">
+      <Dialog open={isNewProjectOpen} onClose={() => setIsNewProjectOpen(false)} title="Registrar Nuevo Proyecto" containerName="new-project-dialog">
         <form onSubmit={handleCreateProject} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Clave del Proyecto (KEY)</label>
@@ -186,8 +189,8 @@ function QuestionsView() {
   const { data: questions = [], isLoading } = useQuestionsInboxQuery();
 
   return (
-    <div className="space-y-6">
-      <div>
+    <div data-container="questions-view" className="space-y-6">
+      <div data-container="questions-header">
         <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Bandeja Global de Preguntas Abiertas</h1>
         <p className="text-sm text-slate-500">
           Respuestas a ambigüedades arquitectónicas y funcionales formuladas por Antigravity.
@@ -272,8 +275,8 @@ function BoardView() {
   });
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div data-container="board-view" className="space-y-6">
+      <div data-container="board-header" className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center space-x-3">
           <Link to={`/projects/${projectKey}`} className="p-2 rounded-lg hover:bg-slate-200 transition text-slate-500">
             <ArrowLeft className="w-5 h-5" />
@@ -330,7 +333,7 @@ function BoardView() {
       />
 
       {/* New Story Dialog */}
-      <Dialog open={isNewStoryOpen} onClose={() => setIsNewStoryOpen(false)} title="Crear Historia de Usuario">
+      <Dialog open={isNewStoryOpen} onClose={() => setIsNewStoryOpen(false)} title="Crear Historia de Usuario" containerName="new-story-dialog">
         <form onSubmit={handleCreateStory} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Título</label>
@@ -519,8 +522,8 @@ function ChangesAndReposView() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
+    <div data-container="changes-view" className="space-y-6">
+      <div data-container="changes-header" className="flex items-center justify-between">
         <div className="flex items-center space-x-3">
           <Link to={`/projects/${projectKey}`} className="p-2 rounded-lg hover:bg-slate-200 transition text-slate-500">
             <ArrowLeft className="w-5 h-5" />
@@ -531,7 +534,7 @@ function ChangesAndReposView() {
           </div>
         </div>
 
-        <div className="flex rounded-md bg-slate-100 p-0.5 text-xs font-medium">
+        <div data-container="changes-tabs" className="flex rounded-md bg-slate-100 p-0.5 text-xs font-medium">
           <button
             onClick={() => setActiveSubTab('changes')}
             className={`px-3 py-1.5 rounded transition ${
@@ -599,6 +602,7 @@ function ChangesAndReposView() {
       <Sheet
         open={!!activeInspectedChange}
         onClose={() => setInspectedChange(null)}
+        containerName="change-inspect-sheet"
         title={
           activeInspectedChange
             ? `${activeInspectedChange.key ? activeInspectedChange.key + ' — ' : ''}${activeInspectedChange.change_slug}`
@@ -690,22 +694,34 @@ function ProjectDashboardRedirect() {
 // ==========================================
 export default function App() {
   const isCockpitRoute = Boolean(useMatch('/projects/:projectKey'));
+  const isLoginRoute = Boolean(useMatch('/login'));
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col font-sans">
-      <Header />
+    <div data-container="app-shell" className="min-h-screen bg-slate-50 flex flex-col font-sans">
+      <Header minimal={isLoginRoute} />
       <main
-        className={`flex-1 max-w-[1600px] w-full mx-auto px-6 ${
-          isCockpitRoute ? 'py-4' : 'py-8'
-        }`}
+        data-container="app-main"
+        className={
+          isLoginRoute
+            ? 'flex-1 w-full flex items-center justify-center px-6 py-12'
+            : `flex-1 max-w-[1600px] w-full mx-auto px-6 ${
+                isCockpitRoute ? 'py-4' : 'py-8'
+              }`
+        }
       >
         <Routes>
-          <Route path="/" element={<DashboardView />} />
-          <Route path="/questions" element={<QuestionsView />} />
-          <Route path="/projects/:projectKey" element={<ProjectOperationsDashboardView />} />
-          <Route path="/projects/:projectKey/kanban" element={<BoardView />} />
-          <Route path="/projects/:projectKey/dashboard" element={<ProjectDashboardRedirect />} />
-          <Route path="/projects/:projectKey/changes" element={<ChangesAndReposView />} />
+          <Route element={<RedirectIfAuthenticated />}>
+            <Route path="/login" element={<LoginView />} />
+          </Route>
+          <Route element={<RequireAuth />}>
+            <Route path="/" element={<DashboardView />} />
+            <Route path="/questions" element={<QuestionsView />} />
+            <Route path="/projects/:projectKey" element={<ProjectOperationsDashboardView />} />
+            <Route path="/projects/:projectKey/kanban" element={<BoardView />} />
+            <Route path="/projects/:projectKey/dashboard" element={<ProjectDashboardRedirect />} />
+            <Route path="/projects/:projectKey/changes" element={<ChangesAndReposView />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
     </div>

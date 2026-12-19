@@ -270,7 +270,7 @@ export const ProjectRepositoryGraph: React.FC<ProjectRepositoryGraphProps> = ({
   const legendTypes = ['WEB', 'DOC', 'BFF', 'SERVICE', 'WORKER', 'JOB', 'CLI', 'INFRA', 'MCP', 'OTHER', 'UNRESOLVED'];
 
   return (
-    <div className="space-y-3">
+    <div data-container="repo-graph" className="space-y-3">
       {/* Legend Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-white rounded-lg border border-slate-200 text-xs">
         <div className="flex flex-wrap items-center gap-3">

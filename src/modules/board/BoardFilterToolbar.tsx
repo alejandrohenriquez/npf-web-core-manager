@@ -28,7 +28,7 @@ export const BoardFilterToolbar: React.FC<BoardFilterToolbarProps> = ({
   onNewStoryClick,
 }) => {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-white rounded-lg border border-slate-200 shadow-sm mb-6">
+    <div data-container="board-filter-toolbar" className="flex flex-wrap items-center justify-between gap-3 p-4 bg-white rounded-lg border border-slate-200 shadow-sm mb-6">
       <div className="flex flex-wrap items-center gap-3">
         {/* Search Input */}
         <div className="relative w-64">

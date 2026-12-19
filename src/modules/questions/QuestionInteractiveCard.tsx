@@ -22,7 +22,7 @@ export const QuestionInteractiveCard: React.FC<QuestionInteractiveCardProps> = (
   const isApplied = question.status === 'APPLIED';
 
   return (
-    <Card className="border-slate-200 overflow-hidden shadow-sm">
+    <Card data-container="question-card" className="border-slate-200 overflow-hidden shadow-sm">
       <CardHeader className="bg-slate-50/70 border-b border-slate-100 py-3 px-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center space-x-2 text-xs">

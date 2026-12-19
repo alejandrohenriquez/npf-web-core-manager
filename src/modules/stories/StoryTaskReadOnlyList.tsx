@@ -150,7 +150,7 @@ export const StoryTaskReadOnlyList: React.FC<StoryTaskReadOnlyListProps> = ({
   };
 
   return (
-    <div className="space-y-4">
+    <div data-container="story-task-list" className="space-y-4">
       {/* 1. OpenSpec Context & Quick Document Access Bar */}
       <div className="rounded-xl border border-indigo-100 bg-gradient-to-r from-indigo-50/70 via-white to-slate-50 p-4 shadow-sm space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

@@ -477,3 +477,47 @@ export interface ProjectDashboardResponse {
   progress_summary?: DashboardProgressSummary;
   throughput?: DashboardThroughput;
 }
+
+export interface ApiErrorPayload {
+  code: string;
+  message: string;
+  detail?: unknown;
+}
+
+export interface AuthUserSummary {
+  id: string;
+  username: string;
+  email: string;
+  full_name: string;
+  primary_role: string;
+  timezone: string;
+  is_active: boolean;
+  is_system_admin: boolean;
+}
+
+export interface AuthTokenResponse {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+  expires_at: string;
+  refresh_expires_at: string;
+  user: AuthUserSummary;
+}
+
+export interface LoginRequest {
+  identifier: string;
+  password: string;
+  remember_me: boolean;
+}
+
+export interface RefreshRequest {
+  refresh_token: string;
+}
+
+export interface LogoutRequest {
+  refresh_token?: string | null;
+}
+
+export interface StoredAuthSession extends AuthTokenResponse {
+  remember_me: boolean;
+}

@@ -87,7 +87,7 @@ export const ProjectConstitutionView: React.FC<ProjectConstitutionViewProps> = (
   const syncedLabel = data.synced_at ? new Date(data.synced_at).toLocaleString() : '—';
 
   return (
-    <div className="flex flex-col border border-slate-200 rounded-lg bg-white overflow-hidden shadow-sm">
+    <div data-container="project-constitution-view" className="flex flex-col border border-slate-200 rounded-lg bg-white overflow-hidden shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-slate-50 border-b border-slate-200">
         <div className="flex flex-wrap items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-emerald-600" />

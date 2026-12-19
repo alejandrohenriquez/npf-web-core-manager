@@ -44,7 +44,7 @@ export const QuestionAnswerForm: React.FC<QuestionAnswerFormProps> = ({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4 pt-2">
+    <form data-container="question-answer-form" onSubmit={handleSubmit} className="space-y-4 pt-2">
       {/* Options list if not FREE_TEXT */}
       {question.options && question.options.length > 0 && (
         <div className="space-y-2">

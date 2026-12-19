@@ -1,0 +1,117 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { AUTH_STORAGE_KEY, authStorage } from '../authStorage';
+import { AuthTokenResponse, StoredAuthSession } from '../../types';
+
+function buildTokenResponse(overrides?: Partial<AuthTokenResponse>): AuthTokenResponse {
+  const futureAccess = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+  const futureRefresh = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  return {
+    access_token: 'access-123',
+    refresh_token: 'refresh-456',
+    token_type: 'bearer',
+    expires_at: futureAccess,
+    refresh_expires_at: futureRefresh,
+    user: {
+      id: 'user-1',
+      username: 'atorres',
+      email: 'atorres@example.com',
+      full_name: 'Andrea Torres',
+      primary_role: 'ADMIN',
+      timezone: 'America/Santiago',
+      is_active: true,
+      is_system_admin: true,
+    },
+    ...overrides,
+  };
+}
+
+describe('authStorage', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+  });
+
+  it('persists session in localStorage and clears sessionStorage when remember_me is true', () => {
+    const staleSession: StoredAuthSession = {
+      ...buildTokenResponse({ access_token: 'old-session' }),
+      remember_me: false,
+    };
+    window.sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(staleSession));
+
+    const saved = authStorage.saveTokenResponse(buildTokenResponse(), true);
+
+    expect(saved.remember_me).toBe(true);
+    expect(window.localStorage.getItem(AUTH_STORAGE_KEY)).not.toBeNull();
+    expect(window.sessionStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+    expect(authStorage.getSession()).toEqual(saved);
+  });
+
+  it('persists session in sessionStorage and clears localStorage when remember_me is false', () => {
+    const staleLocal: StoredAuthSession = {
+      ...buildTokenResponse({ access_token: 'old-local' }),
+      remember_me: true,
+    };
+    window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(staleLocal));
+
+    const saved = authStorage.saveTokenResponse(buildTokenResponse(), false);
+
+    expect(saved.remember_me).toBe(false);
+    expect(window.sessionStorage.getItem(AUTH_STORAGE_KEY)).not.toBeNull();
+    expect(window.localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+    expect(authStorage.getSession()).toEqual(saved);
+  });
+
+  it('prioritizes sessionStorage over localStorage when reading', () => {
+    const sessionToken: StoredAuthSession = {
+      ...buildTokenResponse({ access_token: 'tab-token' }),
+      remember_me: false,
+    };
+    const localToken: StoredAuthSession = {
+      ...buildTokenResponse({ access_token: 'persistent-token' }),
+      remember_me: true,
+    };
+    window.sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(sessionToken));
+    window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(localToken));
+
+    expect(authStorage.getAccessToken()).toBe('tab-token');
+  });
+
+  it('discards corrupted JSON entries and falls back cleanly', () => {
+    window.sessionStorage.setItem(AUTH_STORAGE_KEY, '{not-valid-json');
+    const localToken: StoredAuthSession = {
+      ...buildTokenResponse({ access_token: 'valid-local' }),
+      remember_me: true,
+    };
+    window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(localToken));
+
+    const loaded = authStorage.getSession();
+
+    expect(loaded).toEqual(localToken);
+    expect(window.sessionStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+  });
+
+  it('discards sessions whose refresh_expires_at is expired', () => {
+    const expiredSession: StoredAuthSession = {
+      ...buildTokenResponse({
+        refresh_expires_at: new Date(Date.now() - 60_000).toISOString(),
+      }),
+      remember_me: true,
+    };
+    window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(expiredSession));
+
+    expect(authStorage.getSession()).toBeNull();
+    expect(window.localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+  });
+
+  it('clearSession removes entries from both storages', () => {
+    window.sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({ ...buildTokenResponse(), remember_me: false }));
+    window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({ ...buildTokenResponse(), remember_me: true }));
+
+    authStorage.clearSession();
+
+    expect(window.sessionStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+    expect(window.localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+    expect(authStorage.getAccessToken()).toBeNull();
+    expect(authStorage.getRefreshToken()).toBeNull();
+  });
+});

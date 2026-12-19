@@ -123,6 +123,7 @@ export const StoryDetailSheet: React.FC<StoryDetailSheetProps> = ({ open, onClos
     <Sheet
       open={open}
       onClose={onClose}
+      containerName="story-detail-sheet"
       title={`${currentStory.key} — ${currentStory.title}`}
     >
       <div className="space-y-5">

@@ -14,7 +14,7 @@ export const ProjectDashboardCard: React.FC<ProjectDashboardCardProps> = ({ proj
   const hasStories = project.progress_pct !== null;
 
   return (
-    <Card className="hover:shadow-md transition border-slate-200">
+    <Card data-container="project-card" className="hover:shadow-md transition border-slate-200">
       <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-3">
         <div>
           <div className="flex items-center space-x-2">

@@ -22,6 +22,7 @@ export const BoardStoryCard: React.FC<BoardStoryCardProps> = ({ story, onClick }
 
   return (
     <Card
+      data-container="story-card"
       onClick={onClick}
       className="p-3.5 hover:shadow-md cursor-pointer transition border-slate-200 bg-white space-y-2.5"
     >

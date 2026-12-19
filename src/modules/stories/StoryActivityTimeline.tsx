@@ -37,7 +37,7 @@ export const StoryActivityTimeline: React.FC<StoryActivityTimelineProps> = ({ lo
   };
 
   return (
-    <div className="space-y-6">
+    <div data-container="story-activity-timeline" className="space-y-6">
       {/* New comment input */}
       <form onSubmit={handleSubmit} className="space-y-2">
         <Textarea

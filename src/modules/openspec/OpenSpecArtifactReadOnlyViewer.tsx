@@ -74,7 +74,7 @@ export const OpenSpecArtifactReadOnlyViewer: React.FC<OpenSpecArtifactReadOnlyVi
   const lineCount = currentArt?.content ? currentArt.content.split('\n').length : 0;
 
   return (
-    <div className="flex flex-col border border-slate-200 rounded-lg bg-white overflow-hidden shadow-sm">
+    <div data-container="openspec-artifact-viewer" className="flex flex-col border border-slate-200 rounded-lg bg-white overflow-hidden shadow-sm">
       {/* File Selector Tabs Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-50 border-b border-slate-200">
         <div className="flex flex-wrap gap-1.5">

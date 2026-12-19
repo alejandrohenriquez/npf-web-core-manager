@@ -38,9 +38,9 @@ export const QuestionInboxList: React.FC<QuestionInboxListProps> = ({ questions 
   });
 
   return (
-    <div className="space-y-6">
+    <div data-container="questions-inbox" className="space-y-6">
       {/* Top Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-white rounded-lg border border-slate-200 shadow-sm">
+      <div data-container="questions-filter-bar" className="flex flex-wrap items-center justify-between gap-3 p-4 bg-white rounded-lg border border-slate-200 shadow-sm">
         <div className="flex items-center space-x-2">
           <Filter className="w-4 h-4 text-slate-400" />
           <div className="flex rounded-md bg-slate-100 p-0.5 text-xs font-medium">
@@ -83,7 +83,7 @@ export const QuestionInboxList: React.FC<QuestionInboxListProps> = ({ questions 
       </div>
 
       {/* Questions Cards List */}
-      <div className="space-y-4">
+      <div data-container="questions-cards-list" className="space-y-4">
         {filtered.map((q) => (
           <QuestionInteractiveCard
             key={q.id}

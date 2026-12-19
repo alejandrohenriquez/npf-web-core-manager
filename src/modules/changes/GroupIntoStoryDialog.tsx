@@ -44,7 +44,12 @@ export const GroupIntoStoryDialog: React.FC<GroupIntoStoryDialogProps> = ({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title={`Agrupar ${selectedChangeIds.length} Changes en Historia`}>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={`Agrupar ${selectedChangeIds.length} Changes en Historia`}
+      containerName="group-into-story-dialog"
+    >
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="flex border-b border-slate-200 pb-3 gap-4">
           <label className="flex items-center space-x-2 text-sm text-slate-700 cursor-pointer">

@@ -48,7 +48,7 @@ export const OpenSpecArtifactGraph: React.FC<OpenSpecArtifactGraphProps> = ({
   ];
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-slate-50 rounded-lg border border-slate-200">
+    <div data-container="openspec-artifact-graph" className="flex flex-wrap items-center justify-between gap-2 p-3 bg-slate-50 rounded-lg border border-slate-200">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mr-1 flex items-center gap-1">
           <FileText className="w-3.5 h-3.5 text-indigo-600" />
