@@ -484,6 +484,8 @@ export interface ApiErrorPayload {
   detail?: unknown;
 }
 
+export type ProjectRole = 'OWNER' | 'ARCHITECT' | 'DEVELOPER' | 'VIEWER';
+
 export interface AuthUserSummary {
   id: string;
   username: string;
@@ -493,6 +495,64 @@ export interface AuthUserSummary {
   timezone: string;
   is_active: boolean;
   is_system_admin: boolean;
+  notify_blocking_questions?: boolean;
+  confirm_on_design_approval?: boolean;
+}
+
+export interface UserProjectMembershipSummary {
+  project_id: string;
+  project_key: string;
+  project_name: string;
+  project_status: string;
+  role: ProjectRole;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface UserProfileResponse {
+  id: string;
+  username: string;
+  email: string;
+  full_name: string;
+  primary_role: string;
+  timezone: string;
+  is_active: boolean;
+  is_system_admin: boolean;
+  notify_blocking_questions: boolean;
+  confirm_on_design_approval: boolean;
+  project_memberships: UserProjectMembershipSummary[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UserProfileUpdateRequest {
+  full_name?: string;
+  email?: string;
+  primary_role?: string;
+  timezone?: string;
+  notify_blocking_questions?: boolean;
+  confirm_on_design_approval?: boolean;
+}
+
+export interface UserSessionResponse {
+  id: string;
+  user_id: string;
+  remember_me: boolean;
+  is_current: boolean;
+  expires_at: string;
+  refresh_expires_at: string;
+  revoked_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChangePasswordRequest {
+  current_password: string;
+  new_password: string;
+}
+
+export interface ChangePasswordResponse {
+  status: string;
 }
 
 export interface AuthTokenResponse {

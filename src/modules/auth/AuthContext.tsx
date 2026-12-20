@@ -12,6 +12,7 @@ export interface AuthContextValue {
   sessionNotice: string | null;
   login: (payload: LoginRequest) => Promise<StoredAuthSession>;
   logout: () => Promise<void>;
+  updateUser: (user: AuthUserSummary) => void;
   clearSessionNotice: () => void;
 }
 
@@ -110,6 +111,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [queryClient, session?.access_token, session?.refresh_token]);
 
+  const updateUser = useCallback((user: AuthUserSummary): void => {
+    const updated = authStorage.updateUser(user);
+    if (updated) {
+      setSession(updated);
+    }
+  }, []);
+
   const clearSessionNotice = useCallback(() => {
     setSessionNotice(null);
   }, []);
@@ -122,9 +130,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sessionNotice,
       login,
       logout,
+      updateUser,
       clearSessionNotice,
     }),
-    [session, isLoading, sessionNotice, login, logout, clearSessionNotice]
+    [session, isLoading, sessionNotice, login, logout, updateUser, clearSessionNotice]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

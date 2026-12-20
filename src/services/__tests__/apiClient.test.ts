@@ -230,4 +230,153 @@ describe('apiClient', () => {
     expect(authStorage.getSession()).toBeNull();
     expect(expiredSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('propagates 401 INVALID_CREDENTIALS on auth/change-password without refreshing or clearing session', async () => {
+    authStorage.saveTokenResponse(makeTokens('access-valid', 'refresh-valid'), true);
+    const expiredSpy = vi.fn();
+    const refreshedSpy = vi.fn();
+    setAuthExpiredHandler(expiredSpy);
+    setAuthRefreshedHandler(refreshedSpy);
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({ code: 'INVALID_CREDENTIALS', message: 'Current password is incorrect' }),
+        { status: 401, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    await expect(
+      request('auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ current_password: 'wrong', new_password: 'new-strong-password' }),
+      })
+    ).rejects.toMatchObject({
+      status: 401,
+      code: 'INVALID_CREDENTIALS',
+      message: 'API Error [401]: Current password is incorrect',
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(authStorage.getAccessToken()).toBe('access-valid');
+    expect(authStorage.getRefreshToken()).toBe('refresh-valid');
+    expect(expiredSpy).not.toHaveBeenCalled();
+    expect(refreshedSpy).not.toHaveBeenCalled();
+  });
+
+  it('propagates nested detail 401 INVALID_CREDENTIALS on auth/change-password without logout', async () => {
+    authStorage.saveTokenResponse(makeTokens('access-valid', 'refresh-valid'), false);
+    const expiredSpy = vi.fn();
+    setAuthExpiredHandler(expiredSpy);
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({ detail: { code: 'INVALID_CREDENTIALS', message: 'Current password mismatch' } }),
+        { status: 401, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    await expect(
+      request('/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ current_password: 'wrong', new_password: 'new-strong-password' }),
+      })
+    ).rejects.toMatchObject({
+      status: 401,
+      code: 'INVALID_CREDENTIALS',
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(authStorage.getSession()).not.toBeNull();
+    expect(expiredSpy).not.toHaveBeenCalled();
+  });
+
+  it('refreshes and retries once when auth/change-password returns 401 UNAUTHORIZED', async () => {
+    authStorage.saveTokenResponse(makeTokens('access-old', 'refresh-old'), true);
+    const expiredSpy = vi.fn();
+    const refreshedSpy = vi.fn();
+    setAuthExpiredHandler(expiredSpy);
+    setAuthRefreshedHandler(refreshedSpy);
+
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const authHeader = new Headers(init?.headers).get('Authorization');
+
+      if (url.endsWith('/auth/refresh')) {
+        return new Response(JSON.stringify(makeTokens('access-new', 'refresh-new')), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (authHeader === 'Bearer access-old') {
+        return new Response(
+          JSON.stringify({ code: 'UNAUTHORIZED', message: 'Access token expired' }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response(JSON.stringify({ status: 'password_updated' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    const result = await request<{ status: string }>('auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ current_password: 'current-password-1', new_password: 'new-strong-password' }),
+    });
+
+    expect(result).toEqual({ status: 'password_updated' });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(refreshedSpy).toHaveBeenCalledTimes(1);
+    expect(expiredSpy).not.toHaveBeenCalled();
+    expect(authStorage.getAccessToken()).toBe('access-new');
+  });
+
+  it('does not log out if auth/change-password refreshes on UNAUTHORIZED and retry returns INVALID_CREDENTIALS', async () => {
+    authStorage.saveTokenResponse(makeTokens('access-old', 'refresh-old'), true);
+    const expiredSpy = vi.fn();
+    setAuthExpiredHandler(expiredSpy);
+
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const authHeader = new Headers(init?.headers).get('Authorization');
+
+      if (url.endsWith('/auth/refresh')) {
+        return new Response(JSON.stringify(makeTokens('access-new', 'refresh-new')), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (authHeader === 'Bearer access-old') {
+        return new Response(
+          JSON.stringify({ code: 'UNAUTHORIZED', message: 'Access token expired' }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response(
+        JSON.stringify({ code: 'INVALID_CREDENTIALS', message: 'Current password is incorrect' }),
+        { status: 401, headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    await expect(
+      request('auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ current_password: 'wrong', new_password: 'new-strong-password' }),
+      })
+    ).rejects.toMatchObject({
+      status: 401,
+      code: 'INVALID_CREDENTIALS',
+    });
+
+    expect(authStorage.getAccessToken()).toBe('access-new');
+    expect(expiredSpy).not.toHaveBeenCalled();
+  });
 });

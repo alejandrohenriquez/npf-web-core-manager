@@ -1,6 +1,13 @@
 import { BASE_URL, request } from './apiClient';
 import { authStorage } from './authStorage';
-import { AuthTokenResponse, LoginRequest, LogoutRequest, RefreshRequest } from '../types';
+import {
+  AuthTokenResponse,
+  ChangePasswordRequest,
+  ChangePasswordResponse,
+  LoginRequest,
+  LogoutRequest,
+  RefreshRequest,
+} from '../types';
 
 export const authService = {
   async login(payload: LoginRequest): Promise<AuthTokenResponse> {
@@ -15,6 +22,13 @@ export const authService = {
     return request<AuthTokenResponse>('auth/refresh', {
       method: 'POST',
       body: JSON.stringify(body),
+    });
+  },
+
+  async changePassword(payload: ChangePasswordRequest): Promise<ChangePasswordResponse> {
+    return request<ChangePasswordResponse>('auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
   },
 

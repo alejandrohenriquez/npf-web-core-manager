@@ -114,4 +114,59 @@ describe('authStorage', () => {
     expect(authStorage.getAccessToken()).toBeNull();
     expect(authStorage.getRefreshToken()).toBeNull();
   });
+
+  it('updateUser updates user fields in localStorage when remember_me is true without altering tokens', () => {
+    const saved = authStorage.saveTokenResponse(buildTokenResponse(), true);
+
+    const updated = authStorage.updateUser({
+      full_name: 'Andrea Modificada',
+      email: 'nueva@example.com',
+      notify_blocking_questions: false,
+      confirm_on_design_approval: true,
+    });
+
+    expect(updated).not.toBeNull();
+    expect(updated?.remember_me).toBe(true);
+    expect(updated?.access_token).toBe(saved.access_token);
+    expect(updated?.refresh_token).toBe(saved.refresh_token);
+    expect(updated?.expires_at).toBe(saved.expires_at);
+    expect(updated?.refresh_expires_at).toBe(saved.refresh_expires_at);
+    expect(updated?.user.full_name).toBe('Andrea Modificada');
+    expect(updated?.user.email).toBe('nueva@example.com');
+    expect(updated?.user.notify_blocking_questions).toBe(false);
+    expect(updated?.user.confirm_on_design_approval).toBe(true);
+    expect(window.localStorage.getItem(AUTH_STORAGE_KEY)).not.toBeNull();
+    expect(window.sessionStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+  });
+
+  it('updateUser preserves sessionStorage tier when remember_me is false and strips extra profile fields', () => {
+    const saved = authStorage.saveTokenResponse(buildTokenResponse(), false);
+
+    const payloadWithExtras = {
+      full_name: 'Andrea Session',
+      project_memberships: [{ project_key: 'NPF' }],
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-02T00:00:00Z',
+    };
+
+    const updated = authStorage.updateUser(payloadWithExtras as Partial<AuthTokenResponse['user']>);
+
+    expect(updated?.remember_me).toBe(false);
+    expect(updated?.access_token).toBe(saved.access_token);
+    expect(updated?.user.full_name).toBe('Andrea Session');
+    expect(window.sessionStorage.getItem(AUTH_STORAGE_KEY)).not.toBeNull();
+    expect(window.localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+
+    const rawStored = JSON.parse(window.sessionStorage.getItem(AUTH_STORAGE_KEY)!) as Record<string, unknown>;
+    const storedUser = rawStored.user as Record<string, unknown>;
+    expect(storedUser).not.toHaveProperty('project_memberships');
+    expect(storedUser).not.toHaveProperty('created_at');
+    expect(storedUser).not.toHaveProperty('updated_at');
+  });
+
+  it('updateUser returns null when no active session exists', () => {
+    expect(authStorage.updateUser({ full_name: 'No Session' })).toBeNull();
+    expect(window.localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+    expect(window.sessionStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+  });
 });

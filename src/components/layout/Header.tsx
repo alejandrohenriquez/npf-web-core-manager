@@ -18,6 +18,7 @@ export const Header: React.FC<HeaderProps> = ({ minimal = false }) => {
     { label: 'Dashboard', path: '/', icon: LayoutDashboard },
     { label: 'Bandeja de Preguntas', path: '/questions', icon: HelpCircle },
   ];
+  const isProfileActive = location.pathname === '/profile';
 
   const brandContent = (
     <>
@@ -82,12 +83,21 @@ export const Header: React.FC<HeaderProps> = ({ minimal = false }) => {
               data-container="app-user-session"
               className="flex items-center space-x-2 pl-3 border-l border-slate-200"
             >
-              <div className="flex items-center space-x-2 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-900 border border-indigo-200/80 text-xs font-medium">
+              <Link
+                to="/profile"
+                data-container="app-profile-link"
+                aria-current={isProfileActive ? 'page' : undefined}
+                className={`flex items-center space-x-2 px-2.5 py-1 rounded-full border text-xs font-medium transition ${
+                  isProfileActive
+                    ? 'bg-indigo-100 text-indigo-950 border-indigo-300 ring-2 ring-indigo-200'
+                    : 'bg-indigo-50 text-indigo-900 border-indigo-200/80 hover:bg-indigo-100 hover:border-indigo-300'
+                }`}
+              >
                 <User className="w-3.5 h-3.5 text-indigo-600" aria-hidden="true" />
                 <span className="max-w-[180px] truncate" title={user.email}>
                   {user.full_name || user.username}
                 </span>
-              </div>
+              </Link>
               <Button
                 type="button"
                 variant="outline"

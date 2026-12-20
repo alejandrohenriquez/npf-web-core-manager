@@ -32,6 +32,7 @@ import { Story, Change } from './types';
 import { RequireAuth } from './modules/auth/RequireAuth';
 import { RedirectIfAuthenticated } from './modules/auth/RedirectIfAuthenticated';
 import { LoginView } from './modules/auth/LoginView';
+import { ProfileView } from './modules/profile/ProfileView';
 
 // ==========================================
 // 1. Dashboard View
@@ -716,6 +717,7 @@ export default function App() {
           <Route element={<RequireAuth />}>
             <Route path="/" element={<DashboardView />} />
             <Route path="/questions" element={<QuestionsView />} />
+            <Route path="/profile" element={<ProfileView />} />
             <Route path="/projects/:projectKey" element={<ProjectOperationsDashboardView />} />
             <Route path="/projects/:projectKey/kanban" element={<BoardView />} />
             <Route path="/projects/:projectKey/dashboard" element={<ProjectDashboardRedirect />} />

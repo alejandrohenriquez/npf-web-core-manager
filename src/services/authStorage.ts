@@ -1,4 +1,4 @@
-import { AuthTokenResponse, StoredAuthSession } from '../types';
+import { AuthTokenResponse, AuthUserSummary, StoredAuthSession } from '../types';
 
 export const AUTH_STORAGE_KEY = 'npf.auth.session';
 
@@ -75,6 +75,30 @@ function readFromStorage(kind: StorageKind): StoredAuthSession | null {
   }
 }
 
+function pickAuthUserSummary(
+  base: AuthUserSummary,
+  patch: Partial<AuthUserSummary>
+): AuthUserSummary {
+  const merged = { ...base, ...patch };
+  const summary: AuthUserSummary = {
+    id: merged.id,
+    username: merged.username,
+    email: merged.email,
+    full_name: merged.full_name,
+    primary_role: merged.primary_role,
+    timezone: merged.timezone,
+    is_active: merged.is_active,
+    is_system_admin: merged.is_system_admin,
+  };
+  if (typeof merged.notify_blocking_questions === 'boolean') {
+    summary.notify_blocking_questions = merged.notify_blocking_questions;
+  }
+  if (typeof merged.confirm_on_design_approval === 'boolean') {
+    summary.confirm_on_design_approval = merged.confirm_on_design_approval;
+  }
+  return summary;
+}
+
 export const authStorage = {
   getSession(): StoredAuthSession | null {
     return readFromStorage('session') ?? readFromStorage('local');
@@ -107,6 +131,18 @@ export const authStorage = {
     };
     this.setSession(stored);
     return stored;
+  },
+
+  updateUser(user: Partial<AuthUserSummary>): StoredAuthSession | null {
+    const current = this.getSession();
+    if (!current) return null;
+
+    const updated: StoredAuthSession = {
+      ...current,
+      user: pickAuthUserSummary(current.user, user),
+    };
+    this.setSession(updated);
+    return updated;
   },
 
   clearSession(): void {

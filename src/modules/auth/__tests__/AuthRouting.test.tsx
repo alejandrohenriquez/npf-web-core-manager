@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider, resolveSafeRedirectTarget, useAuth } from '../AuthContext';
 import { RequireAuth } from '../RequireAuth';
 import { RedirectIfAuthenticated } from '../RedirectIfAuthenticated';
+import { Header } from '../../../components/layout/Header';
 import { authStorage } from '../../../services/authStorage';
 import { request } from '../../../services/apiClient';
 import { AuthTokenResponse } from '../../../types';
@@ -78,12 +79,14 @@ function renderWithAuthRoutes(initialEntries: string[]) {
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={initialEntries}>
         <AuthProvider>
+          <Header />
           <Routes>
             <Route element={<RedirectIfAuthenticated />}>
               <Route path="/login" element={<LoginHarness />} />
             </Route>
             <Route element={<RequireAuth />}>
               <Route path="/" element={<ProtectedProbe label="Dashboard Home" />} />
+              <Route path="/profile" element={<ProtectedProbe label="Profile View" />} />
               <Route path="/projects/:projectKey/kanban" element={<ProtectedProbe label="Kanban View" />} />
             </Route>
           </Routes>
@@ -172,5 +175,48 @@ describe('AuthContext and route guards', () => {
     expect(resolveSafeRedirectTarget({ pathname: '//evil.example' })).toBe('/');
     expect(resolveSafeRedirectTarget({ pathname: '/login' })).toBe('/');
     expect(resolveSafeRedirectTarget(null)).toBe('/');
+  });
+
+  it('redirects unauthenticated visit to /profile to /login and returns after login', async () => {
+    const user = userEvent.setup();
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(makeAuthResponse()), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    ) as typeof fetch;
+
+    renderWithAuthRoutes(['/profile']);
+
+    expect(screen.getByText('Login Screen')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Trigger Login' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Profile View')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('current-path')).toHaveTextContent('/profile');
+  });
+
+  it('navigates to /profile when clicking app-profile-link inside app-user-session without logging out', async () => {
+    const user = userEvent.setup();
+    authStorage.saveTokenResponse(makeAuthResponse(), true);
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    const { container } = renderWithAuthRoutes(['/']);
+    expect(screen.getByText('Dashboard Home')).toBeInTheDocument();
+
+    const profileLink = container.querySelector('[data-container="app-profile-link"]') as HTMLAnchorElement;
+    expect(profileLink).not.toBeNull();
+    expect(profileLink).toHaveAttribute('href', '/profile');
+
+    await user.click(profileLink);
+
+    await waitFor(() => {
+      expect(screen.getByText('Profile View')).toBeInTheDocument();
+    });
+    expect(authStorage.getSession()).not.toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

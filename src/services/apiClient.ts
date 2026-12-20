@@ -96,6 +96,32 @@ function isAuthLifecycleEndpoint(endpoint: string): boolean {
   return isPublicAuthEndpoint(path) || path === 'auth/logout';
 }
 
+async function extractErrorCodeFromClone(response: Response): Promise<string | null> {
+  try {
+    const errJson = (await response.clone().json()) as Partial<ApiErrorPayload> & {
+      detail?: unknown;
+    };
+    if (!errJson || typeof errJson !== 'object') return null;
+
+    if (typeof errJson.code === 'string' && errJson.code.trim() !== '') {
+      return errJson.code;
+    }
+
+    const nestedDetail =
+      errJson.detail && typeof errJson.detail === 'object'
+        ? (errJson.detail as Partial<ApiErrorPayload>)
+        : undefined;
+
+    if (typeof nestedDetail?.code === 'string' && nestedDetail.code.trim() !== '') {
+      return nestedDetail.code;
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 async function buildApiError(response: Response): Promise<ApiError> {
   let code = 'HTTP_ERROR';
   let message = response.statusText || 'Unknown error';
@@ -233,6 +259,13 @@ async function executeRequest<T>(
   });
 
   if (response.status === 401 && !authLifecycle) {
+    if (normalizeEndpointPath(endpoint) === 'auth/change-password') {
+      const errorCode = await extractErrorCodeFromClone(response);
+      if (errorCode === 'INVALID_CREDENTIALS') {
+        throw await buildApiError(response);
+      }
+    }
+
     if (!hasRetried) {
       const latestAccessToken = authStorage.getAccessToken();
       if (latestAccessToken && sentAccessToken && latestAccessToken !== sentAccessToken) {
