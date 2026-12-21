@@ -4,6 +4,9 @@ import {
   ProjectConstitutionResponse,
   ProjectDashboardResponse,
   ProjectRepository,
+  ProjectSettingsResponse,
+  ProjectSettingsUpdate,
+  TelegramTestResponse,
   Epic,
   RepositoryGraphResponse,
   RepositoryServiceAlias,
@@ -32,11 +35,39 @@ export const projectsService = {
     });
   },
 
-  updateProject: async (projectRef: string, payload: Partial<Project>) => {
+  updateProject: async (
+    projectRef: string,
+    payload: Partial<Omit<Project, 'workspace_path'>> & { workspace_path?: string | null },
+  ) => {
     return request<Project>(`projects/${projectRef}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
     });
+  },
+
+  getProjectSettings: async (projectRef: string) => {
+    return request<ProjectSettingsResponse>(
+      `projects/${encodeURIComponent(projectRef)}/settings`,
+    );
+  },
+
+  updateProjectSettings: async (projectRef: string, payload: ProjectSettingsUpdate) => {
+    return request<ProjectSettingsResponse>(
+      `projects/${encodeURIComponent(projectRef)}/settings`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  testProjectTelegram: async (projectRef: string) => {
+    return request<TelegramTestResponse>(
+      `projects/${encodeURIComponent(projectRef)}/settings/test-telegram`,
+      {
+        method: 'POST',
+      },
+    );
   },
 
   getRepositories: async (projectRef: string) => {

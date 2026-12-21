@@ -1,0 +1,33 @@
+## 1. Tipos, Cliente HTTP y Hooks de Configuración
+
+- [x] 1.1 Extender `src/types/index.ts` con `OpenApiCiValidationMode`, `WebhookRetryPolicy`, `ProjectSettingsResponse`, `ProjectSettingsUpdate` y `TelegramTestResponse` alineados con `npf-svc-core-manager/app/schemas.py`.
+- [x] 1.2 Agregar `getProjectSettings`, `updateProjectSettings` y `testProjectTelegram` en `src/services/projectsService.ts` usando `request` de `apiClient.ts` (reutilizando `updateProject` para `PATCH /projects/{project_ref}`).
+- [x] 1.3 Crear `src/hooks/useProjectSettingsQuery.ts` con `useProjectSettingsQuery`, `useUpdateProjectSettingsMutation` (invalidando `['project_settings', projectKey]` y `['project_dashboard', projectKey]`), `useTestProjectTelegramMutation` (`retry: false`) y `useUpdateProjectMutation` (invalidando `['project', projectKey]` y `['projects']`).
+
+## 2. Componentes de Configuración, Secretos Enmascarados y Canal Telegram
+
+- [x] 2.1 Crear `src/modules/settings/SecretRotationField.tsx` para `github_pat`, `webhook_hmac_secret` y `telegram_bot_token`: mostrar únicamente `*_masked` en solo lectura, mantener vacío el input de rotación (`type="password"`), habilitar `Mostrar`/`Ocultar` **solo** cuando haya texto recién digitado, y proveer acción explícita `Limpiar`/`Deshacer limpieza` (`[S1]`).
+- [x] 2.2 Crear `src/modules/settings/ProjectSettingsView.tsx` (`data-container="settings-view"`) fiel a Stitch `node_3813525605763018188`:
+  - Implementar helper puro `buildSettingsPatchPayload` que omita secretos intactos, envíe `null` al limpiar secretos o al vaciar campos nulables (`telegram_chat_id`, `github_org`, `constitution_template`, `webhook_target_url`) y valide en cliente `default_branch`, `min_openspec_coverage_pct` (`0..100` finito), `telegram_chat_id` (`<= 120` chars) y `webhook_target_url` (`http`/`https`).
+  - Implementar `settings-header`, `settings-nav` (sin `#sec-backend` ni enlaces a `/admin/users` o `/notifications`), `settings-general-card`, `settings-github-card` (etiqueta **`Personal Access Token (GitHub PAT)`**, enlace a `/projects/:projectKey/changes`), `settings-openspec-card` (incluyendo `min_openspec_coverage_pct`, `block_merge_on_open_questions` y `constitution_template`), `settings-webhooks-card`, `settings-danger-card` (confirmación `Dialog` antes de archivar) y estados `loading`/`error` con `Reintentar`.
+  - Implementar **`settings-telegram-card`** (*Canal de Telegram del Proyecto*) con badge dinámico (`Telegram conectado` / `Configuración incompleta` / `Sin configurar`), `telegram_chat_id`, `SecretRotationField` para `telegram_bot_token`, los 3 toggles (`telegram_notify_human_approvals`, `telegram_notify_blocking_questions`, `telegram_notify_pr_and_archive_summary`), aviso de cambios Telegram sin guardar, botón `Probar envío` con estado loading y `settings-telegram-feedback` mapeando `422 TELEGRAM_NOT_CONFIGURED`, `502 TELEGRAM_DELIVERY_FAILED`, `503 SETTINGS_ENCRYPTION_KEY_NOT_CONFIGURED` y `403 FORBIDDEN` (más `503` en `PATCH` al guardar secretos) sin exponer tokens.
+  - Aplicar RBAC *fail-closed* con `useUserProfileQuery()` (`is_system_admin` o membresía `OWNER` en `:projectKey`), renderizando `settings-readonly-banner` y deshabilitando controles mutables y `Probar envío` para el resto de roles (`[S2]`).
+
+## 3. Rutas y Navegación
+
+- [x] 3.1 Registrar la ruta privada `/projects/:projectKey/settings` en `src/App.tsx` dentro de `<Route element={<RequireAuth />}>` (sin agregar rutas stub para `/notifications` ni `/admin/users`).
+- [x] 3.2 Agregar el enlace/botón `"Configuración"` hacia `/projects/${projectKey}/settings` en `cockpit-header` de `src/modules/projects/ProjectOperationsDashboard.tsx`.
+
+## 4. Pruebas Automatizadas (Vitest + React Testing Library)
+
+- [x] 4.1 Crear `src/modules/settings/__tests__/ProjectSettingsView.test.tsx` verificando: carga inicial y estados loading/error con `Reintentar`; navegación desde `cockpit-header`; etiqueta `"Personal Access Token (GitHub PAT)"`; ausencia de `#sec-backend` y de enlaces rotos (`/notifications`, `/admin/users`); todos los `data-container` requeridos; enmascarado de secretos sin precargar el input; `Mostrar`/`Ocultar` activo solo sobre texto recién digitado; omisión de secretos no modificados en `PATCH`; rotación y limpieza explícita (`null`) de `telegram_bot_token`/`github_pat`/`webhook_hmac_secret`; normalización de `telegram_chat_id` vacío a `null`; persistencia de los 3 toggles de Telegram y de los campos OpenSpec (`min_openspec_coverage_pct`, `block_merge_on_open_questions`, `constitution_template`); validación de `webhook_target_url` y cobertura; archivado con confirmación/cancelación; `Probar envío` en loading/aviso de cambios sin guardar/éxito/`422 TELEGRAM_NOT_CONFIGURED`/`502 TELEGRAM_DELIVERY_FAILED`/`503 SETTINGS_ENCRYPTION_KEY_NOT_CONFIGURED`/`403 FORBIDDEN`; `503` al guardar secretos; y RBAC solo lectura (`ARCHITECT`/`DEVELOPER`/`VIEWER` y perfil loading/error *fail-closed*) frente a `OWNER`/`is_system_admin`.
+- [x] 4.2 Agregar cobertura en `src/services/__tests__/` (o test dedicado `projectsServiceSettings.test.ts`) validando endpoints y payloads de `getProjectSettings`, `updateProjectSettings` y `testProjectTelegram`.
+
+## 5. Sincronización con Google Stitch y Documentación Técnica
+
+- [x] 5.1 Sincronizar la pantalla Stitch canónica `node_3813525605763018188` (`projects/17060361252442863318`) vía `edit_screens`: añadir los atributos `data-container` faltantes (`settings-header`, `settings-nav`, `settings-readonly-banner`, `settings-general-card`, `settings-github-card`, `settings-openspec-card`, `settings-webhooks-card`, `settings-telegram-card`, `settings-telegram-feedback`, `settings-danger-card`), retirar el ancla muerta `#sec-backend`, actualizar la etiqueta a `Personal Access Token (GitHub PAT)`, incorporar `min_openspec_coverage_pct`, `block_merge_on_open_questions` y `constitution_template`, y reemplazar tokens en texto plano de ejemplo por vista enmascarada con input de rotación (`[A4]`, `[S1]`).
+- [x] 5.2 Actualizar `npf-doc-technical-design/docs/05-frontend-web.md`: actualizar la fila 16 (`node_3813525605763018188`) en §5.1, completar los `data-container` de Configuración y Telegram en §5.2, y reflejar `modules/settings/` y `hooks/useProjectSettingsQuery.ts` en §4 (documentando que `notifications-view` conectará `#sec-webhooks` cuando se implemente).
+
+## 6. Verificación de Calidad y Build
+
+- [x] 6.1 Ejecutar `npm test`, `npm run build` (`tsc && vite build`) y `openspec validate "npf-web-core-manager-npf-25-1" --strict` en `npf-web-core-manager`, verificando cero errores o regresiones (`[Q3]`, `[Q4]`).

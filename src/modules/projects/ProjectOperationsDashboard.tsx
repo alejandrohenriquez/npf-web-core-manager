@@ -23,6 +23,7 @@ import {
   Minus,
   Package,
   Play,
+  Settings,
   ShieldAlert,
   Sparkles,
 } from 'lucide-react';
@@ -622,6 +623,12 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
             <Button variant="outline" size="sm" className="flex items-center space-x-1.5 text-xs h-8">
               <Layers className="w-3.5 h-3.5" />
               <span>Changes & Repos</span>
+            </Button>
+          </Link>
+          <Link to={`/projects/${projectKey}/settings`}>
+            <Button variant="outline" size="sm" className="flex items-center space-x-1.5 text-xs h-8">
+              <Settings className="w-3.5 h-3.5" />
+              <span>Configuración</span>
             </Button>
           </Link>
         </div>

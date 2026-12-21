@@ -33,6 +33,7 @@ import { RequireAuth } from './modules/auth/RequireAuth';
 import { RedirectIfAuthenticated } from './modules/auth/RedirectIfAuthenticated';
 import { LoginView } from './modules/auth/LoginView';
 import { ProfileView } from './modules/profile/ProfileView';
+import { ProjectSettingsView } from './modules/settings/ProjectSettingsView';
 
 // ==========================================
 // 1. Dashboard View
@@ -722,6 +723,7 @@ export default function App() {
             <Route path="/projects/:projectKey/kanban" element={<BoardView />} />
             <Route path="/projects/:projectKey/dashboard" element={<ProjectDashboardRedirect />} />
             <Route path="/projects/:projectKey/changes" element={<ChangesAndReposView />} />
+            <Route path="/projects/:projectKey/settings" element={<ProjectSettingsView />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

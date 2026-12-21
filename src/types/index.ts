@@ -581,3 +581,65 @@ export interface LogoutRequest {
 export interface StoredAuthSession extends AuthTokenResponse {
   remember_me: boolean;
 }
+
+export type OpenApiCiValidationMode = 'contract_only' | 'strict';
+export type WebhookRetryPolicy = 'exponential' | 'linear' | 'dlq';
+
+export interface ProjectSettingsResponse {
+  project_id: string;
+  project_key: string;
+  github_org: string | null;
+  default_branch: string;
+  has_github_pat: boolean;
+  github_pat_masked: string | null;
+  sync_prs_realtime: boolean;
+  auto_tag_releases: boolean;
+  openapi_ci_validation_mode: OpenApiCiValidationMode;
+  webhook_retry_policy: WebhookRetryPolicy;
+  block_applying_on_open_questions: boolean;
+  verify_test_coverage_before_verifying: boolean;
+  min_openspec_coverage_pct: number;
+  block_merge_on_open_questions: boolean;
+  constitution_template: string | null;
+  webhook_target_url: string | null;
+  has_webhook_hmac_secret: boolean;
+  webhook_hmac_secret_masked: string | null;
+  alert_human_blockers: boolean;
+  telegram_chat_id: string | null;
+  has_telegram_bot_token: boolean;
+  telegram_bot_token_masked: string | null;
+  telegram_notify_human_approvals: boolean;
+  telegram_notify_blocking_questions: boolean;
+  telegram_notify_pr_and_archive_summary: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface ProjectSettingsUpdate {
+  github_org?: string | null;
+  default_branch?: string;
+  github_pat?: string | null;
+  sync_prs_realtime?: boolean;
+  auto_tag_releases?: boolean;
+  openapi_ci_validation_mode?: OpenApiCiValidationMode;
+  webhook_retry_policy?: WebhookRetryPolicy;
+  block_applying_on_open_questions?: boolean;
+  verify_test_coverage_before_verifying?: boolean;
+  min_openspec_coverage_pct?: number;
+  block_merge_on_open_questions?: boolean;
+  constitution_template?: string | null;
+  webhook_target_url?: string | null;
+  webhook_hmac_secret?: string | null;
+  alert_human_blockers?: boolean;
+  telegram_chat_id?: string | null;
+  telegram_bot_token?: string | null;
+  telegram_notify_human_approvals?: boolean;
+  telegram_notify_blocking_questions?: boolean;
+  telegram_notify_pr_and_archive_summary?: boolean;
+}
+
+export interface TelegramTestResponse {
+  delivered: boolean;
+  chat_id: string;
+  sent_at: string;
+}
