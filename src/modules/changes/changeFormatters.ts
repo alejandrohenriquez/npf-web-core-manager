@@ -1,6 +1,7 @@
 import { ApiError } from '../../services/apiClient';
 import {
   ActorSummary,
+  ArtifactApprovalSource,
   ArtifactsReviewStatus,
   ArtifactsReviewSummary,
   Change,
@@ -41,6 +42,12 @@ export interface ClassifiedArtifacts {
   extras: ChangeArtifact[];
 }
 
+export interface SourceBadgeMeta {
+  source: ArtifactApprovalSource;
+  label: string;
+  badgeClass: string;
+}
+
 export interface ArtifactReviewMeta {
   status: 'APPROVED' | 'NEEDS_CHANGES' | 'UNREVIEWED' | 'STALE';
   label: string;
@@ -49,6 +56,55 @@ export interface ArtifactReviewMeta {
   actorText: string | null;
   actorTimestamp: string | null;
   reason: string | null;
+  sourceMeta: SourceBadgeMeta | null;
+}
+
+const ARTIFACT_SOURCE_LABELS: Record<ArtifactApprovalSource, string> = {
+  HUMAN_WEB: 'Web',
+  REVIEWER_AGENT: 'Agente revisor',
+  AUTO_POLICY: 'Política auto',
+  SERVICE_TOKEN: 'Servicio',
+};
+
+const APPROVED_SOURCE_CLASSES: Record<ArtifactApprovalSource, string> = {
+  HUMAN_WEB: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  REVIEWER_AGENT: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  AUTO_POLICY: 'bg-sky-50 text-sky-700 border-sky-200',
+  SERVICE_TOKEN: 'bg-slate-100 text-slate-700 border-slate-300',
+};
+
+const NEEDS_CHANGES_SOURCE_CLASSES: Record<ArtifactApprovalSource, string> = {
+  HUMAN_WEB: 'bg-red-50 text-red-700 border-red-200',
+  REVIEWER_AGENT: 'bg-amber-50 text-amber-900 border-amber-300',
+  AUTO_POLICY: 'bg-sky-50 text-sky-800 border-sky-300',
+  SERVICE_TOKEN: 'bg-slate-100 text-slate-700 border-slate-300',
+};
+
+export function getArtifactApprovalSourceMeta(
+  source?: ArtifactApprovalSource | string | null,
+  reviewStatus?: ChangeArtifact['review_status'] | string | null,
+  _isStale?: boolean,
+): SourceBadgeMeta | null {
+  if (!source || !reviewStatus || reviewStatus === 'UNREVIEWED') {
+    return null;
+  }
+  if (reviewStatus !== 'APPROVED' && reviewStatus !== 'NEEDS_CHANGES') {
+    return null;
+  }
+  if (!(source in ARTIFACT_SOURCE_LABELS)) {
+    return null;
+  }
+  const typedSource = source as ArtifactApprovalSource;
+  const prefix = reviewStatus === 'APPROVED' ? 'Aprobado' : 'Ajustes';
+  const badgeClass =
+    reviewStatus === 'APPROVED'
+      ? APPROVED_SOURCE_CLASSES[typedSource]
+      : NEEDS_CHANGES_SOURCE_CLASSES[typedSource];
+  return {
+    source: typedSource,
+    label: `${prefix} · ${ARTIFACT_SOURCE_LABELS[typedSource]} (${typedSource})`,
+    badgeClass,
+  };
 }
 
 export interface ReviewSummaryMeta {
@@ -250,10 +306,16 @@ export function getArtifactReviewMeta(artifact?: ChangeArtifact | null): Artifac
       actorText: null,
       actorTimestamp: null,
       reason: null,
+      sourceMeta: null,
     };
   }
 
   const isStale = Boolean(artifact.is_approval_stale);
+  const sourceMeta = getArtifactApprovalSourceMeta(
+    artifact.approval_source,
+    artifact.review_status,
+    isStale,
+  );
   if (artifact.review_status === 'NEEDS_CHANGES') {
     const actorName = getActorDisplayName(artifact.requested_changes_by || artifact.reviewed_by);
     return {
@@ -264,6 +326,7 @@ export function getArtifactReviewMeta(artifact?: ChangeArtifact | null): Artifac
       actorText: actorName ? `Cambios solicitados por ${actorName}` : null,
       actorTimestamp: artifact.requested_changes_at ?? null,
       reason: artifact.requested_changes_reason ?? null,
+      sourceMeta,
     };
   }
 
@@ -278,6 +341,7 @@ export function getArtifactReviewMeta(artifact?: ChangeArtifact | null): Artifac
         actorText: actorName ? `Aprobado por ${actorName}` : null,
         actorTimestamp: artifact.approved_at ?? null,
         reason: null,
+        sourceMeta,
       };
     }
     return {
@@ -288,6 +352,7 @@ export function getArtifactReviewMeta(artifact?: ChangeArtifact | null): Artifac
       actorText: actorName ? `Aprobado por ${actorName}` : null,
       actorTimestamp: artifact.approved_at ?? null,
       reason: null,
+      sourceMeta,
     };
   }
 
@@ -299,6 +364,7 @@ export function getArtifactReviewMeta(artifact?: ChangeArtifact | null): Artifac
     actorText: null,
     actorTimestamp: null,
     reason: null,
+    sourceMeta: null,
   };
 }
 

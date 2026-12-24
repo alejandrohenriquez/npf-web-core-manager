@@ -200,4 +200,101 @@ describe('QuestionInteractiveCard', () => {
     expect(screen.getByRole('button', { name: 'Enviar Respuesta' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Descartar' })).toBeDisabled();
   });
+
+  it('renders question-answer-source-badge for HUMAN_WEB, AUTO_RECOMMENDED, SERVICE_TOKEN (with actor=null), DISMISSED non-null, and omits for OPEN or pre-022 null', () => {
+    const human = renderCard(
+      makeQuestion({
+        id: 'q-human',
+        status: 'ANSWERED',
+        answer_source: 'HUMAN_WEB',
+        answered_by: {
+          id: 'u-1',
+          username: 'atorres',
+          full_name: 'Andrea Torres',
+          name: 'Andrea Torres',
+          primary_role: 'ARCHITECT',
+          role: 'ARCHITECT',
+        },
+        answer_text: 'Ok',
+      }),
+    );
+    const humanBadge = human.container.querySelector(
+      '[data-container="question-answer-source-badge"]',
+    );
+    expect(humanBadge).toHaveTextContent('Origen: Web (HUMAN_WEB)');
+    expect(humanBadge?.className).toContain('bg-emerald-50');
+    human.unmount();
+
+    const auto = renderCard(
+      makeQuestion({
+        id: 'q-auto',
+        status: 'APPLIED',
+        answer_source: 'AUTO_RECOMMENDED',
+        answered_by: null,
+        selected_options: ['opt_a'],
+      }),
+    );
+    const autoBadge = auto.container.querySelector(
+      '[data-container="question-answer-source-badge"]',
+    );
+    expect(autoBadge).toHaveTextContent('Origen: Recomendación auto (AUTO_RECOMMENDED)');
+    expect(autoBadge?.className).toContain('bg-amber-50');
+    auto.unmount();
+
+    const svc = renderCard(
+      makeQuestion({
+        id: 'q-svc',
+        status: 'ANSWERED',
+        answer_source: 'SERVICE_TOKEN',
+        answered_by: null,
+        selected_options: ['opt_b'],
+      }),
+    );
+    const svcBadge = svc.container.querySelector(
+      '[data-container="question-answer-source-badge"]',
+    );
+    expect(svcBadge).toHaveTextContent('Origen: Servicio (SERVICE_TOKEN)');
+    expect(svcBadge?.className).toContain('bg-slate-100');
+    svc.unmount();
+
+    const dismissedWithSource = renderCard(
+      makeQuestion({
+        id: 'q-dis',
+        status: 'DISMISSED',
+        answer_source: 'SERVICE_TOKEN',
+        answered_by: null,
+      }),
+    );
+    expect(
+      dismissedWithSource.container.querySelector(
+        '[data-container="question-answer-source-badge"]',
+      ),
+    ).toHaveTextContent('Origen: Servicio (SERVICE_TOKEN)');
+    dismissedWithSource.unmount();
+
+    const openQ = renderCard(
+      makeQuestion({
+        id: 'q-open',
+        status: 'OPEN',
+        answer_source: null,
+      }),
+    );
+    expect(
+      openQ.container.querySelector('[data-container="question-answer-source-badge"]'),
+    ).toBeNull();
+    openQ.unmount();
+
+    const legacyApplied = renderCard(
+      makeQuestion({
+        id: 'q-legacy',
+        status: 'APPLIED',
+        answer_source: null,
+        answered_by: null,
+        selected_options: ['opt_a'],
+      }),
+    );
+    expect(
+      legacyApplied.container.querySelector('[data-container="question-answer-source-badge"]'),
+    ).toBeNull();
+  });
 });

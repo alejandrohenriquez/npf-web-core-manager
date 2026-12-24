@@ -6,6 +6,7 @@ import {
   canReviewArtifactsForProject,
   classifyArtifactsByPanel,
   getArtifactActionId,
+  getArtifactApprovalSourceMeta,
   getArtifactReviewMeta,
   getChangeInspectPath,
   getReviewSummaryMeta,
@@ -210,5 +211,56 @@ describe('changeFormatters', () => {
       mapArtifactReviewError(new ApiError(403, 'FORBIDDEN', rawDetail)),
     ).toContain('ARCHITECT');
     expect(mapArtifactReviewError(new Error('Network down'))).not.toContain('secret-token');
+  });
+
+  it('maps approval_source metadata contextually for APPROVED, NEEDS_CHANGES, stale, UNREVIEWED, and null', () => {
+    expect(getArtifactApprovalSourceMeta('HUMAN_WEB', 'APPROVED', false)?.label).toBe(
+      'Aprobado · Web (HUMAN_WEB)',
+    );
+    expect(getArtifactApprovalSourceMeta('HUMAN_WEB', 'APPROVED', true)?.label).toBe(
+      'Aprobado · Web (HUMAN_WEB)',
+    );
+    expect(getArtifactApprovalSourceMeta('REVIEWER_AGENT', 'APPROVED')?.label).toBe(
+      'Aprobado · Agente revisor (REVIEWER_AGENT)',
+    );
+    expect(getArtifactApprovalSourceMeta('AUTO_POLICY', 'APPROVED')?.label).toBe(
+      'Aprobado · Política auto (AUTO_POLICY)',
+    );
+    expect(getArtifactApprovalSourceMeta('SERVICE_TOKEN', 'APPROVED')?.label).toBe(
+      'Aprobado · Servicio (SERVICE_TOKEN)',
+    );
+
+    expect(getArtifactApprovalSourceMeta('HUMAN_WEB', 'NEEDS_CHANGES')?.label).toBe(
+      'Ajustes · Web (HUMAN_WEB)',
+    );
+    expect(getArtifactApprovalSourceMeta('REVIEWER_AGENT', 'NEEDS_CHANGES')?.label).toBe(
+      'Ajustes · Agente revisor (REVIEWER_AGENT)',
+    );
+    expect(getArtifactApprovalSourceMeta('AUTO_POLICY', 'NEEDS_CHANGES')?.label).toBe(
+      'Ajustes · Política auto (AUTO_POLICY)',
+    );
+    expect(getArtifactApprovalSourceMeta('SERVICE_TOKEN', 'NEEDS_CHANGES')?.label).toBe(
+      'Ajustes · Servicio (SERVICE_TOKEN)',
+    );
+
+    expect(getArtifactApprovalSourceMeta('HUMAN_WEB', 'APPROVED')?.badgeClass).toContain('emerald');
+    expect(getArtifactApprovalSourceMeta('HUMAN_WEB', 'NEEDS_CHANGES')?.badgeClass).toContain('red');
+    expect(getArtifactApprovalSourceMeta('REVIEWER_AGENT', 'APPROVED')?.badgeClass).toContain('indigo');
+    expect(getArtifactApprovalSourceMeta('REVIEWER_AGENT', 'NEEDS_CHANGES')?.badgeClass).toContain('amber');
+
+    expect(getArtifactApprovalSourceMeta(null, 'APPROVED')).toBeNull();
+    expect(getArtifactApprovalSourceMeta(undefined, 'NEEDS_CHANGES')).toBeNull();
+    expect(getArtifactApprovalSourceMeta('HUMAN_WEB', 'UNREVIEWED')).toBeNull();
+    expect(getArtifactApprovalSourceMeta('UNKNOWN_SOURCE', 'APPROVED')).toBeNull();
+
+    const meta = getArtifactReviewMeta(
+      makeArtifact({
+        review_status: 'APPROVED',
+        approved_by: null,
+        approval_source: 'REVIEWER_AGENT',
+      }),
+    );
+    expect(meta.actorText).toBeNull();
+    expect(meta.sourceMeta?.label).toBe('Aprobado · Agente revisor (REVIEWER_AGENT)');
   });
 });

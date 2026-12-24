@@ -27,7 +27,7 @@ export interface BoardFilterToolbarProps {
 }
 
 const EXTERNAL_REF_TOOLTIP =
-  'Envía external_ref al backend (limit=500) y aplica respaldo local case-insensitive sobre story.external_refs mientras npf-svc-core-manager incorpora el filtro SQL JSONB.';
+  'Filtra en SQL sobre external_refs en el backend (coincidencia literal case-insensitive).';
 
 export const BoardFilterToolbar: React.FC<BoardFilterToolbarProps> = ({
   epics,

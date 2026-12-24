@@ -167,7 +167,7 @@ describe('QuestionsInboxView', () => {
     vi.restoreAllMocks();
   });
 
-  it('syncs ?project=NPF&status=OPEN, displays 5 chip counters, filters locally without phase/q params, and resets repo on project change', async () => {
+  it('syncs ?project=NPF&status=OPEN, displays 5 chip counters, delegates phase/q to backend without local filter notice, and resets repo on project change', async () => {
     const user = userEvent.setup();
     const { container } = renderView('/questions?project=NPF&status=OPEN');
 
@@ -232,27 +232,48 @@ describe('QuestionsInboxView', () => {
       });
     });
 
-    // Local phase + search filtering must NOT send phase or q to server
-    const callsBeforeLocal = vi.mocked(questionsService.getQuestions).mock.calls.length;
+    // Server-side phase + search filtering sends both phase and trimmed q to /questions and /questions/summary
     await user.selectOptions(screen.getByLabelText('Filtrar por fase'), 'DESIGN');
     fireEvent.change(screen.getByLabelText('Buscar preguntas'), {
-      target: { value: 'bandeja' },
+      target: { value: '  specs/ui/spec.md  ' },
     });
 
     await waitFor(() => {
-      expect(
-        screen.getByText((_, node) =>
-          Boolean(
-            node &&
-              node.tagName === 'DIV' &&
-              /^Mostrando\s+1\s+de\s+3\s+en este estado/i.test((node.textContent ?? '').trim()),
-          ),
-        ),
-      ).toBeInTheDocument();
+      expect(questionsService.getQuestions).toHaveBeenLastCalledWith({
+        status: 'OPEN',
+        project_key: 'P12NT',
+        phase: 'DESIGN',
+        q: 'specs/ui/spec.md',
+      });
+      expect(questionsService.getQuestionsSummary).toHaveBeenLastCalledWith({
+        project_key: 'P12NT',
+        phase: 'DESIGN',
+        q: 'specs/ui/spec.md',
+      });
     });
-    expect(screen.getByText('Diseño de la bandeja')).toBeInTheDocument();
-    expect(screen.queryByText('Contrato OpenSpec')).toBeNull();
-    expect(vi.mocked(questionsService.getQuestions).mock.calls.length).toBe(callsBeforeLocal);
+
+    // Renders server rows verbatim without local filtering or local filter notice
+    await waitFor(() => {
+      expect(screen.getByText('Diseño de la bandeja')).toBeInTheDocument();
+      expect(screen.getByText('Contrato OpenSpec')).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/filtrado local por fase\/búsqueda/i)).toBeNull();
+
+    // Selecting phase=ALL and blank search omits phase and q from both requests
+    await user.selectOptions(screen.getByLabelText('Filtrar por fase'), 'ALL');
+    fireEvent.change(screen.getByLabelText('Buscar preguntas'), {
+      target: { value: '   ' },
+    });
+    await waitFor(() => {
+      expect(questionsService.getQuestions).toHaveBeenLastCalledWith({
+        status: 'OPEN',
+        project_key: 'P12NT',
+      });
+      expect(questionsService.getQuestionsSummary).toHaveBeenLastCalledWith({
+        project_key: 'P12NT',
+      });
+      expect(screen.getByRole('button', { name: 'Limpiar filtros' })).toBeInTheDocument();
+    });
 
     // Clear filters resets to ALL
     await user.click(screen.getByRole('button', { name: 'Limpiar filtros' }));
@@ -289,6 +310,75 @@ describe('QuestionsInboxView', () => {
     expect(invalidatedKeys).toContainEqual(['projects']);
     expect(invalidatedKeys).toContainEqual(['projects_summary']);
     expect(invalidatedKeys).toContainEqual(['project_dashboard']);
+  });
+
+  it('sends answer_source HUMAN_WEB in HTTP PATCH body when answering through QuestionsInboxView', async () => {
+    const user = userEvent.setup();
+    vi.restoreAllMocks();
+    const originalFetch = globalThis.fetch;
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/projects?')) {
+        return new Response(JSON.stringify(makeProjectsPage([makeProject()])), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/repositories')) {
+        return new Response(JSON.stringify([makeRepo('npf-web-core-manager')]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/users/me')) {
+        return new Response(JSON.stringify(makeProfile('ARCHITECT')), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/questions/summary')) {
+        return new Response(JSON.stringify(makeSummary()), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/questions/q-1/answer') && init?.method === 'PATCH') {
+        return new Response(
+          JSON.stringify(makeQuestion({ status: 'ANSWERED', answer_source: 'HUMAN_WEB' })),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/questions')) {
+        return new Response(JSON.stringify([makeQuestion({ id: 'q-1', question_text: 'Pregunta HTTP' })]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    try {
+      renderView('/questions?project=NPF&status=OPEN');
+      await waitFor(() => {
+        expect(screen.getByText('Pregunta HTTP')).toBeInTheDocument();
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Enviar Respuesta' }));
+      await waitFor(() => {
+        const answerCall = fetchMock.mock.calls.find(
+          ([url, init]) => String(url).includes('/questions/q-1/answer') && init?.method === 'PATCH',
+        );
+        expect(answerCall).toBeDefined();
+        expect(JSON.parse(String(answerCall![1]?.body))).toEqual({
+          selected_options: ['opt_a'],
+          answer_text: '',
+          answer_source: 'HUMAN_WEB',
+        });
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   it('shows readonly banner and disables form for VIEWER, DEVELOPER, profile error, and ARCHIVED project', async () => {
@@ -364,6 +454,23 @@ describe('QuestionsInboxView', () => {
     await user.click(screen.getByRole('button', { name: 'Reintentar' }));
     await waitFor(() => {
       expect(screen.getByText('Diseño de la bandeja global')).toBeInTheDocument();
+    });
+  });
+
+  it('renders sanitized questions-error-state on HTTP 422 VALIDATION_ERROR', async () => {
+    vi.spyOn(questionsService, 'getQuestions').mockRejectedValue(
+      new ApiError(422, 'VALIDATION_ERROR', 'invalid phase raw trace detail'),
+    );
+
+    const { container } = renderView('/questions?project=NPF&status=OPEN');
+    await waitFor(() => {
+      const errorBox = container.querySelector('[data-container="questions-error-state"]');
+      expect(errorBox).not.toBeNull();
+      expect(errorBox).toHaveTextContent(
+        'Los filtros seleccionados no son válidos. Ajusta los criterios e intenta nuevamente.',
+      );
+      expect(errorBox).not.toHaveTextContent('raw trace detail');
+      expect(within(errorBox as HTMLElement).getByRole('button', { name: 'Reintentar' })).toBeInTheDocument();
     });
   });
 });

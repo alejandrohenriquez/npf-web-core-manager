@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { Change, Story } from '../../../types';
 import { BoardKanbanView } from '../BoardKanbanView';
-import { filterStoriesByExternalRef, parseExternalRefsInput } from '../boardFormatters';
+import { parseExternalRefsInput } from '../boardFormatters';
 
 function makeChange(overrides?: Partial<Change>): Change {
   return {
@@ -218,13 +218,7 @@ describe('BoardKanbanView and BoardStoryCard', () => {
     expect(onStoryClick).toHaveBeenCalledWith(story);
   });
 
-  it('provides pure helpers filterStoriesByExternalRef and parseExternalRefsInput', () => {
-    const s1 = makeStory({ id: '1', external_refs: ['HU-030', 'RF-014'] });
-    const s2 = makeStory({ id: '2', external_refs: ['BUG-99'] });
-
-    expect(filterStoriesByExternalRef([s1, s2], '  ')).toHaveLength(2);
-    expect(filterStoriesByExternalRef([s1, s2], 'hu-030')).toEqual([s1]);
-    expect(filterStoriesByExternalRef([s1, s2], 'missing')).toEqual([]);
+  it('provides pure helper parseExternalRefsInput', () => {
     expect(parseExternalRefsInput(' HU-030, RF-014,\nHU-030 , , EXTRA ')).toEqual([
       'HU-030',
       'RF-014',

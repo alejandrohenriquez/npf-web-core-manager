@@ -27,7 +27,6 @@ import { BoardKanbanView } from './BoardKanbanView';
 import {
   KANBAN_PIPELINE_COLUMNS,
   canCreateStoryForProject,
-  filterStoriesByExternalRef,
   mapCreateStoryError,
   mapStoriesLoadError,
   parseExternalRefsInput,
@@ -103,14 +102,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ projectKey }) => {
 
   const profileQuery = useUserProfileQuery();
 
-  /**
-   * Decisión ratificada `send_all_plus_client_external_ref_guard`
-   * (b150376c-df7a-4f1f-9ac0-ec4bea500eb8):
-   * Enviamos los 6 filtros (`q`, `epic_ref`, `repository_name`, `priority`,
-   * `external_ref`, `has_open_questions`) junto con `limit=500`.
-   * Deuda pendiente en `npf-svc-core-manager`: implementar `external_ref` en SQL JSONB
-   * (`app/api.py:2054`) y mover `has_open_questions` antes de `COUNT`/`LIMIT`/`OFFSET`.
-   */
+  // Delegamos los 6 filtros (`q`, `epic_ref`, `repository_name`, `priority`, `external_ref`, `has_open_questions`) al backend SQL con `limit=500`.
   const queryParams = useMemo<StoriesListParams>(() => {
     const params: StoriesListParams = {
       limit: DEFAULT_BOARD_STORIES_LIMIT,
@@ -138,16 +130,10 @@ export const BoardView: React.FC<BoardViewProps> = ({ projectKey }) => {
   const repositories = repositoriesQuery.data ?? [];
   const rawStories = storiesQuery.data ?? [];
 
-  // Respaldo local explícito exclusivo para `external_ref` (match case-insensitive sobre story.external_refs)
-  const visibleStories = useMemo(
-    () => filterStoriesByExternalRef(rawStories, debouncedExternalRef),
-    [rawStories, debouncedExternalRef],
-  );
-
   const { boardStories, cancelledCount } = useMemo(() => {
     const active: Story[] = [];
     let cancelled = 0;
-    for (const story of visibleStories) {
+    for (const story of rawStories) {
       if (resolveStoryPipelineStage(story) === 'CANCELLED') {
         cancelled += 1;
       } else {
@@ -155,7 +141,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ projectKey }) => {
       }
     }
     return { boardStories: active, cancelledCount: cancelled };
-  }, [visibleStories]);
+  }, [rawStories]);
 
   // RBAC fail-closed & ARCHIVED project guard ([S2])
   const isArchived = project?.status === 'ARCHIVED';
@@ -397,7 +383,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ projectKey }) => {
             <span>Reintentar</span>
           </Button>
         </div>
-      ) : visibleStories.length === 0 ? (
+      ) : rawStories.length === 0 ? (
         <div
           data-container="board-empty-state"
           className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center space-y-3"

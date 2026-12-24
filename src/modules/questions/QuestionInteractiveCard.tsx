@@ -8,6 +8,7 @@ import { QuestionAnswerForm } from './QuestionAnswerForm';
 import {
   QUESTION_STATUS_META,
   formatQuestionTimestamp,
+  getQuestionAnswerSourceMeta,
   getQuestionChangePath,
   getQuestionProjectPath,
   getQuestionRepositoryPath,
@@ -61,6 +62,7 @@ export const QuestionInteractiveCard: React.FC<QuestionInteractiveCardProps> = (
 
   const resolvedOptionLabels = resolveSelectedOptionLabels(question);
   const answeredByLabel = getActorLabel(question);
+  const answerSourceMeta = getQuestionAnswerSourceMeta(question.answer_source, question.status);
   const projectKey = question.project_key?.trim() || '';
   const storyKey = question.story_key?.trim() || '';
   const changeKey = question.change_key?.trim() || '';
@@ -268,7 +270,7 @@ export const QuestionInteractiveCard: React.FC<QuestionInteractiveCardProps> = (
               <div className="italic whitespace-pre-wrap">&ldquo;{question.answer_text}&rdquo;</div>
             )}
 
-            {(answeredByLabel || question.answered_at) && (
+            {(answeredByLabel || answerSourceMeta || question.answered_at) && (
               <div
                 className={`flex flex-wrap items-center gap-2 text-[11px] pt-1 ${
                   isApplied ? 'text-emerald-700' : 'text-indigo-700'
@@ -277,6 +279,14 @@ export const QuestionInteractiveCard: React.FC<QuestionInteractiveCardProps> = (
                 {answeredByLabel && (
                   <span>
                     Respondida por <span className="font-semibold">{answeredByLabel}</span>
+                  </span>
+                )}
+                {answerSourceMeta && (
+                  <span
+                    data-container="question-answer-source-badge"
+                    className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[10px] font-semibold ${answerSourceMeta.badgeClass}`}
+                  >
+                    {answerSourceMeta.label}
                   </span>
                 )}
                 {question.answered_at && (
@@ -333,11 +343,23 @@ export const QuestionInteractiveCard: React.FC<QuestionInteractiveCardProps> = (
               <Ban className="w-3.5 h-3.5 text-slate-500" />
               <span>Pregunta descartada (solo lectura)</span>
             </span>
-            {(answeredByLabel || question.answered_at) && (
-              <span className="text-[11px] text-slate-500">
-                {answeredByLabel ? `${answeredByLabel} · ` : ''}
-                {question.answered_at ? formatQuestionTimestamp(question.answered_at) : ''}
-              </span>
+            {(answeredByLabel || answerSourceMeta || question.answered_at) && (
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                {answerSourceMeta && (
+                  <span
+                    data-container="question-answer-source-badge"
+                    className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[10px] font-semibold ${answerSourceMeta.badgeClass}`}
+                  >
+                    {answerSourceMeta.label}
+                  </span>
+                )}
+                {(answeredByLabel || question.answered_at) && (
+                  <span>
+                    {answeredByLabel ? `${answeredByLabel} · ` : ''}
+                    {question.answered_at ? formatQuestionTimestamp(question.answered_at) : ''}
+                  </span>
+                )}
+              </div>
             )}
           </div>
         )}

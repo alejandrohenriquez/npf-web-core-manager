@@ -71,6 +71,8 @@ describe('questionsService', () => {
       project_key: '  ',
       repository_name: '',
       is_blocking: false,
+      phase: 'ALL',
+      q: '   ',
     });
     expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/questions$/);
 
@@ -81,6 +83,8 @@ describe('questionsService', () => {
       story_ref: 'NPF-31',
       change_ref: 'NPF-31.1',
       is_blocking: true,
+      phase: ' design ' as unknown as 'DESIGN',
+      q: '  specs/ui/spec.md  ',
     });
 
     const calledUrl = new URL(String(fetchMock.mock.calls[1][0]));
@@ -91,9 +95,11 @@ describe('questionsService', () => {
     expect(calledUrl.searchParams.get('story_ref')).toBe('NPF-31');
     expect(calledUrl.searchParams.get('change_ref')).toBe('NPF-31.1');
     expect(calledUrl.searchParams.get('is_blocking')).toBe('true');
+    expect(calledUrl.searchParams.get('phase')).toBe('DESIGN');
+    expect(calledUrl.searchParams.get('q')).toBe('specs/ui/spec.md');
   });
 
-  it('calls /questions/summary without status and normalizes defensive numeric counts', async () => {
+  it('calls /questions/summary without status, serializes phase/q omitting ALL/blanks, and normalizes defensive numeric counts', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
@@ -107,6 +113,12 @@ describe('questionsService', () => {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ALL: 0, OPEN: 0, ANSWERED: 0, APPLIED: 0, DISMISSED: 0 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
       );
     globalThis.fetch = fetchMock as typeof fetch;
 
@@ -114,6 +126,8 @@ describe('questionsService', () => {
       status: 'OPEN',
       project_key: 'NPF',
       is_blocking: true,
+      phase: ' specs ',
+      q: '  100%_raw\\path  ',
     } as unknown as QuestionsSummaryParams;
 
     const summary = await questionsService.getQuestionsSummary(paramsWithRuntimeStatus);
@@ -122,10 +136,18 @@ describe('questionsService', () => {
     expect(calledUrl.searchParams.has('status')).toBe(false);
     expect(calledUrl.searchParams.get('project_key')).toBe('NPF');
     expect(calledUrl.searchParams.get('is_blocking')).toBe('true');
+    expect(calledUrl.searchParams.get('phase')).toBe('SPECS');
+    expect(calledUrl.searchParams.get('q')).toBe('100%_raw\\path');
     expect(summary).toEqual({ ALL: 7, OPEN: 3, ANSWERED: 1, APPLIED: 2, DISMISSED: 0 });
 
     const fallback = await questionsService.getQuestionsSummary();
     expect(fallback).toEqual({ ALL: 0, OPEN: 0, ANSWERED: 0, APPLIED: 0, DISMISSED: 0 });
+
+    await questionsService.getQuestionsSummary({ phase: 'ALL', q: '   ' });
+    const omittedUrl = new URL(String(fetchMock.mock.calls[2][0]));
+    expect(omittedUrl.searchParams.has('phase')).toBe(false);
+    expect(omittedUrl.searchParams.has('q')).toBe(false);
+
     expect(normalizeQuestionsSummary({ ALL: -2, OPEN: 1.9, APPLIED: NaN })).toEqual({
       ALL: 0,
       OPEN: 1,
@@ -153,10 +175,20 @@ describe('questionsService', () => {
     expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
       selected_options: ['opt_a'],
       answer_text: 'Nota',
+      answer_source: 'HUMAN_WEB',
+    });
+
+    await questionsService.answerQuestion('q/123?a=b', {
+      selected_options: ['opt_a'],
+      answer_source: 'SERVICE_TOKEN',
+    });
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({
+      selected_options: ['opt_a'],
+      answer_source: 'SERVICE_TOKEN',
     });
 
     await questionsService.dismissQuestion('q/123?a=b');
-    expect(String(fetchMock.mock.calls[1][0])).toContain('questions/q%2F123%3Fa%3Db/dismiss');
-    expect(fetchMock.mock.calls[1][1]?.method).toBe('PATCH');
+    expect(String(fetchMock.mock.calls[2][0])).toContain('questions/q%2F123%3Fa%3Db/dismiss');
+    expect(fetchMock.mock.calls[2][1]?.method).toBe('PATCH');
   });
 });

@@ -1,6 +1,7 @@
 import { request } from './apiClient';
 import {
   OpenQuestion,
+  QuestionAnswerPayload,
   QuestionsListParams,
   QuestionsSummaryParams,
   QuestionSummaryResponse,
@@ -30,6 +31,14 @@ function appendScopeParams(search: URLSearchParams, params?: QuestionsSummaryPar
   }
   if (params.is_blocking === true) {
     search.set('is_blocking', 'true');
+  }
+  const phase = params.phase?.trim().toUpperCase();
+  if (phase && phase !== 'ALL') {
+    search.set('phase', phase);
+  }
+  const q = params.q?.trim();
+  if (q) {
+    search.set('q', q);
   }
 }
 
@@ -80,11 +89,14 @@ export const questionsService = {
 
   answerQuestion: async (
     questionId: string,
-    payload: { selected_options?: any[]; answer_text?: string },
+    payload: QuestionAnswerPayload,
   ): Promise<OpenQuestion> => {
     return request<OpenQuestion>(`questions/${encodeURIComponent(questionId)}/answer`, {
       method: 'PATCH',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        ...payload,
+        answer_source: payload.answer_source ?? 'HUMAN_WEB',
+      }),
     });
   },
 

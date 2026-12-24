@@ -4,7 +4,7 @@ import { OpenQuestion, UserProfileResponse } from '../../../types';
 import {
   canAnswerQuestionForProject,
   computeSummaryFromQuestions,
-  filterQuestionsLocally,
+  getQuestionAnswerSourceMeta,
   mapQuestionActionError,
   mapQuestionsLoadError,
   parseQuestionStatusFilter,
@@ -96,31 +96,6 @@ describe('questionFormatters', () => {
     expect(summary).toEqual({ ALL: 5, OPEN: 2, ANSWERED: 1, APPLIED: 1, DISMISSED: 1 });
   });
 
-  it('filters locally by phase and case-insensitive q across text, keys, note and applied_files', () => {
-    const questions = [
-      makeQuestion({ id: '1', phase: 'DESIGN', question_text: 'Diseño bandeja' }),
-      makeQuestion({
-        id: '2',
-        phase: 'SPECS',
-        question_text: 'Contrato API',
-        applied_note: 'Sincronizado en spec',
-        applied_files: ['openspec/changes/demo/specs/ui/spec.md'],
-      }),
-      makeQuestion({ id: '3', phase: 'TASKS', question_text: 'Orden de pruebas' }),
-    ];
-
-    expect(filterQuestionsLocally(questions, { phase: 'DESIGN' }).map((q) => q.id)).toEqual(['1']);
-    expect(filterQuestionsLocally(questions, { q: 'TASKS' })).toEqual([]);
-    expect(filterQuestionsLocally(questions, { phase: 'TASKS' }).map((q) => q.id)).toEqual(['3']);
-    expect(filterQuestionsLocally(questions, { q: 'specs/ui/spec.md' }).map((q) => q.id)).toEqual([
-      '2',
-    ]);
-    expect(filterQuestionsLocally(questions, { q: 'sincronizado' }).map((q) => q.id)).toEqual(['2']);
-    expect(
-      filterQuestionsLocally(questions, { phase: 'ALL', q: '   ' }).map((q) => q.id),
-    ).toEqual(['1', '2', '3']);
-  });
-
   it('resolves selected_options labels safely without [object Object]', () => {
     const question = makeQuestion({
       selected_options: ['opt_a', 'opt_b', 'unknown_id', { label: 'Etiqueta directa' }, { id: 'opt_a' }, {}],
@@ -164,13 +139,18 @@ describe('questionFormatters', () => {
     const loadCases = [
       mapQuestionsLoadError(new ApiError(403, 'FORBIDDEN', 'raw trace 192.168.31.30')),
       mapQuestionsLoadError(new ApiError(404, 'NOT_FOUND', 'missing')),
+      mapQuestionsLoadError(new ApiError(422, 'VALIDATION_ERROR', 'invalid phase raw trace')),
       mapQuestionsLoadError(new ApiError(500, 'INTERNAL', 'SQL traceback')),
       mapQuestionsLoadError(new TypeError('Failed to fetch 192.168.31.30:8010')),
     ];
     for (const msg of loadCases) {
       expect(msg).not.toContain('192.168.31.30');
       expect(msg).not.toContain('traceback');
+      expect(msg).not.toContain('raw trace');
     }
+    expect(loadCases[2]).toBe(
+      'Los filtros seleccionados no son válidos. Ajusta los criterios e intenta nuevamente.',
+    );
 
     expect(
       mapQuestionActionError(
@@ -190,5 +170,29 @@ describe('questionFormatters', () => {
         'answer',
       ),
     ).toMatch(/ya no existe/i);
+  });
+
+  it('maps answer_source badge metadata for ANSWERED/APPLIED/DISMISSED and hides on OPEN/null/unknown', () => {
+    expect(getQuestionAnswerSourceMeta('HUMAN_WEB', 'ANSWERED')?.label).toBe(
+      'Origen: Web (HUMAN_WEB)',
+    );
+    expect(getQuestionAnswerSourceMeta('AUTO_RECOMMENDED', 'APPLIED')?.label).toBe(
+      'Origen: Recomendación auto (AUTO_RECOMMENDED)',
+    );
+    expect(getQuestionAnswerSourceMeta('SERVICE_TOKEN', 'ANSWERED')?.label).toBe(
+      'Origen: Servicio (SERVICE_TOKEN)',
+    );
+    expect(getQuestionAnswerSourceMeta('HUMAN_WEB', 'ANSWERED')?.badgeClass).toContain('emerald');
+    expect(getQuestionAnswerSourceMeta('AUTO_RECOMMENDED', 'APPLIED')?.badgeClass).toContain('amber');
+    expect(getQuestionAnswerSourceMeta('SERVICE_TOKEN', 'APPLIED')?.badgeClass).toContain('slate');
+
+    const dismissedMeta = getQuestionAnswerSourceMeta('SERVICE_TOKEN', 'DISMISSED');
+    expect(dismissedMeta?.label).toBe('Origen: Servicio (SERVICE_TOKEN)');
+    expect(dismissedMeta?.badgeClass).toContain('text-slate-600');
+
+    expect(getQuestionAnswerSourceMeta('HUMAN_WEB', 'OPEN')).toBeNull();
+    expect(getQuestionAnswerSourceMeta(null, 'APPLIED')).toBeNull();
+    expect(getQuestionAnswerSourceMeta(undefined, 'ANSWERED')).toBeNull();
+    expect(getQuestionAnswerSourceMeta('UNKNOWN_SOURCE', 'ANSWERED')).toBeNull();
   });
 });

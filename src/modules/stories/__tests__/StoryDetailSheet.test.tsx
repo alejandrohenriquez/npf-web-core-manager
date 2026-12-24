@@ -237,4 +237,82 @@ describe('StoryDetailSheet', () => {
       expect(screen.getByText(/NPF-32 — Catálogo e inspección/i)).toBeInTheDocument();
     });
   });
+
+  it('renders artifact-approval-source-badge in OpenSpecArtifactReadOnlyViewer even with actor=null and hides for null or UNREVIEWED', async () => {
+    const ch = makeChange();
+    ch.artifacts = [
+      {
+        id: 'art-1',
+        change_id: 'chg-1',
+        artifact_id: 'proposal',
+        rel_path: 'proposal.md',
+        content: '# Proposal',
+        source_sha256: '1234567890abcdef',
+        review_status: 'APPROVED',
+        approved_by: null,
+        approval_source: 'REVIEWER_AGENT',
+        synced_at: '2026-12-24T00:00:00Z',
+      },
+      {
+        id: 'art-2',
+        change_id: 'chg-1',
+        artifact_id: 'design',
+        rel_path: 'design.md',
+        content: '# Design',
+        source_sha256: 'abcdef1234567890',
+        review_status: 'APPROVED',
+        approved_by: null,
+        approval_source: null,
+        synced_at: '2026-12-24T00:00:00Z',
+      },
+      {
+        id: 'art-3',
+        change_id: 'chg-1',
+        artifact_id: 'tasks',
+        rel_path: 'tasks.md',
+        content: '- [ ] 1.1 Task',
+        source_sha256: 'fedcba0987654321',
+        review_status: 'UNREVIEWED',
+        approved_by: null,
+        approval_source: null,
+        synced_at: '2026-12-24T00:00:00Z',
+      },
+    ];
+    vi.spyOn(changesService, 'getChange').mockResolvedValue(ch);
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <StoryDetailSheet
+            open={true}
+            onClose={vi.fn()}
+            story={{ ...makeStory(), changes: [ch] }}
+            projectKey="NPF"
+            canReviewArtifacts={true}
+            isArchived={false}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: /Visor de Artefactos OpenSpec/i }));
+    const viewer = (await waitFor(() =>
+      document.querySelector('[data-container="openspec-artifact-viewer"]'),
+    )) as HTMLElement;
+
+    expect(
+      viewer.querySelector('[data-container="artifact-approval-source-badge"]'),
+    ).toHaveTextContent('Aprobado · Agente revisor (REVIEWER_AGENT)');
+
+    await user.click(within(viewer).getByRole('button', { name: 'design.md' }));
+    expect(viewer.querySelector('[data-container="artifact-approval-source-badge"]')).toBeNull();
+
+    await user.click(within(viewer).getByRole('button', { name: 'tasks.md' }));
+    expect(viewer.querySelector('[data-container="artifact-approval-source-badge"]')).toBeNull();
+  });
 });

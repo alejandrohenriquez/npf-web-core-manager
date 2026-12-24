@@ -27,7 +27,6 @@ import { Button } from '../../components/ui/button';
 import { QuestionInboxList } from './QuestionInboxList';
 import {
   canAnswerQuestionForProject,
-  filterQuestionsLocally,
   getQuestionProjectPath,
   mapQuestionsLoadError,
   parseQuestionStatusFilter,
@@ -94,8 +93,10 @@ export const QuestionsInboxView: React.FC = () => {
       project_key: selectedProjectKey || undefined,
       repository_name: selectedRepositoryName || undefined,
       is_blocking: onlyBlocking ? true : undefined,
+      phase: phaseFilter !== 'ALL' ? phaseFilter : undefined,
+      q: debouncedSearch || undefined,
     }),
-    [selectedProjectKey, selectedRepositoryName, onlyBlocking],
+    [selectedProjectKey, selectedRepositoryName, onlyBlocking, phaseFilter, debouncedSearch],
   );
 
   const listParams = useMemo(
@@ -148,16 +149,6 @@ export const QuestionsInboxView: React.FC = () => {
     return Array.from(names).sort((a, b) => a.localeCompare(b));
   }, [selectedProjectKey, repositoriesQuery.data, rawQuestions, selectedRepositoryName]);
 
-  const filteredQuestions = useMemo(
-    () =>
-      filterQuestionsLocally(rawQuestions, {
-        phase: phaseFilter,
-        q: debouncedSearch,
-      }),
-    [rawQuestions, phaseFilter, debouncedSearch],
-  );
-
-  const hasLocalFilters = phaseFilter !== 'ALL' || debouncedSearch.length > 0;
   const hasExplicitFilters = Boolean(
     selectedProjectKey ||
       selectedRepositoryName ||
@@ -373,9 +364,8 @@ export const QuestionsInboxView: React.FC = () => {
         </div>
       ) : (
         <QuestionInboxList
-          questions={filteredQuestions}
+          questions={rawQuestions}
           embedded={false}
-          totalServerCount={rawQuestions.length}
           summary={summary}
           statusFilter={statusFilter}
           onStatusFilterChange={handleStatusChange}
@@ -393,7 +383,6 @@ export const QuestionsInboxView: React.FC = () => {
           onSearchChange={setSearchInput}
           onClearFilters={handleClearFilters}
           hasActiveFilters={isFilteredEmpty}
-          hasLocalFilters={hasLocalFilters}
           projectStatusByKey={projectStatusByKey}
           profile={profileQuery.data}
           isProfileLoading={profileQuery.isLoading}

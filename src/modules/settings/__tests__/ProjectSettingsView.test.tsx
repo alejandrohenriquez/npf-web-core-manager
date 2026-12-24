@@ -106,6 +106,7 @@ function makeSettings(overrides?: Partial<ProjectSettingsResponse>): ProjectSett
     verify_test_coverage_before_verifying: false,
     min_openspec_coverage_pct: 80,
     block_merge_on_open_questions: true,
+    approval_mode: 'REVIEWER_AGENT',
     constitution_template: 'CONSTITUTION-BASE',
     webhook_target_url: 'https://telemetry.npfactory.internal/hooks/openspec',
     has_webhook_hmac_secret: true,
@@ -285,6 +286,7 @@ describe('buildSettingsPatchPayload validation & length limits', () => {
       verify_test_coverage_before_verifying: false,
       min_openspec_coverage_pct: '80',
       block_merge_on_open_questions: true,
+      approval_mode: 'INVALID_MODE' as SettingsFormState['approval_mode'],
       constitution_template: 'CONSTITUTION-BASE',
       webhook_target_url: `https://example.com/${'c'.repeat(500)}`,
       alert_human_blockers: true,
@@ -309,6 +311,7 @@ describe('buildSettingsPatchPayload validation & length limits', () => {
     expect(result.errors.github_pat).toMatch(/512/);
     expect(result.errors.webhook_hmac_secret).toMatch(/512/);
     expect(result.errors.telegram_bot_token).toMatch(/512/);
+    expect(result.errors.approval_mode).toMatch(/HUMAN, REVIEWER_AGENT o AUTO_POLICY/);
     expect(result.hasChanges).toBe(false);
   });
 });
@@ -819,6 +822,7 @@ describe('ProjectSettingsView', () => {
       expect(screen.getByRole('button', { name: 'Archivar proyecto NPF' })).toBeDisabled();
       expect(screen.getByLabelText('Nombre del proyecto')).toBeDisabled();
       expect(screen.getByLabelText(/URL de proyecto Stitch/i)).toBeDisabled();
+      expect(screen.getByLabelText('Modo de aprobación de artefactos')).toBeDisabled();
       expect(screen.getByLabelText('Canal o Chat ID de Telegram')).toBeDisabled();
       expect(screen.getByLabelText('Bot Token (Telegram Bot API)')).toBeDisabled();
       expect(screen.getByTestId('tg-bot-token-masked-preview')).toHaveTextContent('7194••••mX2p');
@@ -890,5 +894,94 @@ describe('ProjectSettingsView', () => {
     expect(second.container.querySelector('[data-container="settings-readonly-banner"]')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Probar envío' })).toBeDisabled();
+    expect(screen.getByLabelText('Modo de aprobación de artefactos')).toBeDisabled();
+  });
+
+  it('loads persisted approval_mode, omits when unchanged, updates HUMAN/REVIEWER_AGENT/AUTO_POLICY, and falls back when omitted', async () => {
+    const user = userEvent.setup();
+    const fetchMock = mockStandardRoutes({
+      settings: makeSettings({ approval_mode: 'HUMAN' }),
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    const { container, unmount } = renderSettingsRoute();
+    const openspecCard = await waitFor(() => {
+      const el = container.querySelector('[data-container="settings-openspec-card"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+
+    const approvalSelect = within(openspecCard).getByLabelText(
+      'Modo de aprobación de artefactos',
+    ) as HTMLSelectElement;
+    expect(approvalSelect.id).toBe('approval-mode');
+    expect(approvalSelect.name).toBe('approval_mode');
+    expect(approvalSelect.value).toBe('HUMAN');
+    expect(within(openspecCard).getByText(/revisión manual desde la consola web/i)).toBeInTheDocument();
+
+    // Edit only default_branch -> approval_mode omitted from PATCH
+    const branchInput = screen.getByLabelText('Rama principal por defecto');
+    await user.clear(branchInput);
+    await user.type(branchInput, 'release');
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => {
+      expect(screen.getByText('Cambios guardados')).toBeInTheDocument();
+    });
+    const firstPatch = fetchMock.mock.calls.filter(
+      ([url, init]) => String(url).endsWith('/projects/NPF/settings') && init?.method === 'PATCH',
+    )[0];
+    const firstBody = JSON.parse(String(firstPatch[1]?.body)) as Record<string, unknown>;
+    expect(firstBody).toEqual({ default_branch: 'release' });
+    expect(firstBody).not.toHaveProperty('approval_mode');
+
+    // Update HUMAN -> AUTO_POLICY
+    await user.selectOptions(approvalSelect, 'AUTO_POLICY');
+    expect(within(openspecCard).getByText(/políticas verificadas/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url, init]) => String(url).endsWith('/projects/NPF/settings') && init?.method === 'PATCH',
+        ),
+      ).toHaveLength(2);
+    });
+    const secondPatch = fetchMock.mock.calls.filter(
+      ([url, init]) => String(url).endsWith('/projects/NPF/settings') && init?.method === 'PATCH',
+    )[1];
+    expect(JSON.parse(String(secondPatch[1]?.body))).toEqual({ approval_mode: 'AUTO_POLICY' });
+    expect(approvalSelect.value).toBe('AUTO_POLICY');
+
+    // Update AUTO_POLICY -> REVIEWER_AGENT
+    await user.selectOptions(approvalSelect, 'REVIEWER_AGENT');
+    expect(
+      within(openspecCard).getByText(/permite revisión automática trazable por agente revisor/i),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url, init]) => String(url).endsWith('/projects/NPF/settings') && init?.method === 'PATCH',
+        ),
+      ).toHaveLength(3);
+    });
+    const thirdPatch = fetchMock.mock.calls.filter(
+      ([url, init]) => String(url).endsWith('/projects/NPF/settings') && init?.method === 'PATCH',
+    )[2];
+    expect(JSON.parse(String(thirdPatch[1]?.body))).toEqual({ approval_mode: 'REVIEWER_AGENT' });
+    expect(approvalSelect.value).toBe('REVIEWER_AGENT');
+    unmount();
+
+    // Legacy response omitting approval_mode defaults safely to REVIEWER_AGENT
+    const legacySettings = makeSettings() as unknown as Record<string, unknown>;
+    delete legacySettings.approval_mode;
+    globalThis.fetch = mockStandardRoutes({
+      settings: legacySettings as unknown as ProjectSettingsResponse,
+    }) as typeof fetch;
+
+    renderSettingsRoute();
+    const fallbackSelect = (await screen.findByLabelText(
+      'Modo de aprobación de artefactos',
+    )) as HTMLSelectElement;
+    expect(fallbackSelect.value).toBe('REVIEWER_AGENT');
   });
 });

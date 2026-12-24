@@ -31,7 +31,6 @@ export interface QuestionInboxListProps {
   embedded?: boolean;
   projectKey?: string;
   isArchived?: boolean;
-  totalServerCount?: number;
   summary?: QuestionSummaryResponse;
   statusFilter?: QuestionStatusFilter;
   onStatusFilterChange?: (status: QuestionStatusFilter) => void;
@@ -49,7 +48,6 @@ export interface QuestionInboxListProps {
   onSearchChange?: (value: string) => void;
   onClearFilters?: () => void;
   hasActiveFilters?: boolean;
-  hasLocalFilters?: boolean;
   projectStatusByKey?: Map<string, Project>;
   profile?: UserProfileResponse;
   isProfileLoading?: boolean;
@@ -62,7 +60,6 @@ export const QuestionInboxList: React.FC<QuestionInboxListProps> = ({
   embedded,
   projectKey: embeddedProjectKey,
   isArchived: embeddedIsArchived,
-  totalServerCount,
   summary: propSummary,
   statusFilter: propStatusFilter,
   onStatusFilterChange,
@@ -80,7 +77,6 @@ export const QuestionInboxList: React.FC<QuestionInboxListProps> = ({
   onSearchChange,
   onClearFilters,
   hasActiveFilters = false,
-  hasLocalFilters = false,
   projectStatusByKey,
   profile: propProfile,
   isProfileLoading: propIsProfileLoading,
@@ -175,9 +171,6 @@ export const QuestionInboxList: React.FC<QuestionInboxListProps> = ({
   const hasSelectedProjectOutsideOptions =
     Boolean(selectedProjectKey) &&
     !projectOptions.some((opt) => opt.key.toUpperCase() === selectedProjectKey.toUpperCase());
-
-  const showLocalFilterNotice =
-    !isEmbedded && hasLocalFilters && typeof totalServerCount === 'number';
 
   return (
     <div data-container="questions-inbox" className="space-y-5">
@@ -308,14 +301,6 @@ export const QuestionInboxList: React.FC<QuestionInboxListProps> = ({
           </div>
         )}
       </div>
-
-      {showLocalFilterNotice && (
-        <div className="text-xs text-slate-600 px-1">
-          Mostrando <span className="font-semibold text-slate-900">{visibleQuestions.length}</span> de{' '}
-          <span className="font-semibold text-slate-900">{totalServerCount}</span> en este estado
-          {' '}(filtrado local por fase/búsqueda).
-        </div>
-      )}
 
       <div data-container="questions-cards-list" className="space-y-4">
         {visibleQuestions.map((question) => {

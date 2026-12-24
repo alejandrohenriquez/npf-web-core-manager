@@ -214,11 +214,21 @@ const ArtifactPanelCard: React.FC<ArtifactPanelCardProps> = ({
         </div>
       )}
 
-      {artifact && (reviewMeta.actorText || reviewMeta.reason) && (
+      {artifact && (reviewMeta.actorText || reviewMeta.sourceMeta || reviewMeta.reason) && (
         <div className="px-4 py-2 bg-slate-50/70 border-b border-slate-200 text-xs space-y-1">
-          {reviewMeta.actorText && (
+          {(reviewMeta.actorText || reviewMeta.sourceMeta) && (
             <div className="flex flex-wrap items-center gap-2 text-slate-600">
-              <span className="font-medium text-slate-800">{reviewMeta.actorText}</span>
+              {reviewMeta.actorText && (
+                <span className="font-medium text-slate-800">{reviewMeta.actorText}</span>
+              )}
+              {reviewMeta.sourceMeta && (
+                <span
+                  data-container="artifact-approval-source-badge"
+                  className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[10px] font-semibold ${reviewMeta.sourceMeta.badgeClass}`}
+                >
+                  {reviewMeta.sourceMeta.label}
+                </span>
+              )}
               {reviewMeta.actorTimestamp && (
                 <span className="font-mono text-[11px] text-slate-500">
                   · {formatRelativePulse(reviewMeta.actorTimestamp)}

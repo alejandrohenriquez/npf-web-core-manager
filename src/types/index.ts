@@ -341,6 +341,19 @@ export interface TaskItem {
   synced_at: string;
 }
 
+export type ApprovalMode = 'HUMAN' | 'REVIEWER_AGENT' | 'AUTO_POLICY';
+
+export type ArtifactApprovalSource =
+  | 'HUMAN_WEB'
+  | 'REVIEWER_AGENT'
+  | 'AUTO_POLICY'
+  | 'SERVICE_TOKEN';
+
+export type QuestionAnswerSource =
+  | 'HUMAN_WEB'
+  | 'AUTO_RECOMMENDED'
+  | 'SERVICE_TOKEN';
+
 export interface ChangeArtifact {
   id: string;
   change_id: string;
@@ -354,6 +367,7 @@ export interface ChangeArtifact {
   approved_by_user_id?: string | null;
   approved_by?: ActorSummary | null;
   approved_at?: string | null;
+  approval_source?: ArtifactApprovalSource | null;
   requested_changes_reason?: string | null;
   requested_changes_by_user_id?: string | null;
   requested_changes_by?: ActorSummary | null;
@@ -420,8 +434,13 @@ export interface GroupChangesIntoStoryPayload {
   depends_on?: string[];
 }
 
+export interface ArtifactApprovePayload {
+  approval_source?: ArtifactApprovalSource;
+}
+
 export interface ArtifactRequestChangesPayload {
   reason: string;
+  approval_source?: ArtifactApprovalSource;
 }
 
 export type StoryPipelineStage =
@@ -527,6 +546,8 @@ export interface QuestionsListParams {
   story_ref?: string;
   change_ref?: string;
   is_blocking?: boolean;
+  phase?: 'ALL' | QuestionPhase;
+  q?: string;
 }
 
 export interface QuestionsSummaryParams {
@@ -535,6 +556,8 @@ export interface QuestionsSummaryParams {
   story_ref?: string;
   change_ref?: string;
   is_blocking?: boolean;
+  phase?: 'ALL' | QuestionPhase;
+  q?: string;
 }
 
 export interface QuestionOption {
@@ -543,6 +566,12 @@ export interface QuestionOption {
   text?: string;
   description?: string;
   is_recommended?: boolean;
+}
+
+export interface QuestionAnswerPayload {
+  selected_options?: any[];
+  answer_text?: string;
+  answer_source?: QuestionAnswerSource;
 }
 
 export interface OpenQuestion {
@@ -567,6 +596,7 @@ export interface OpenQuestion {
   asked_by: 'ANTIGRAVITY' | 'USER' | string;
   answered_by_user_id?: string | null;
   answered_by?: ActorSummary | null;
+  answer_source?: QuestionAnswerSource | null;
   created_at: string;
   answered_at?: string | null;
   applied_at?: string | null;
@@ -1078,6 +1108,7 @@ export interface ProjectSettingsResponse {
   verify_test_coverage_before_verifying: boolean;
   min_openspec_coverage_pct: number;
   block_merge_on_open_questions: boolean;
+  approval_mode: ApprovalMode;
   constitution_template: string | null;
   webhook_target_url: string | null;
   has_webhook_hmac_secret: boolean;
@@ -1105,6 +1136,7 @@ export interface ProjectSettingsUpdate {
   verify_test_coverage_before_verifying?: boolean;
   min_openspec_coverage_pct?: number;
   block_merge_on_open_questions?: boolean;
+  approval_mode?: ApprovalMode;
   constitution_template?: string | null;
   webhook_target_url?: string | null;
   webhook_hmac_secret?: string | null;

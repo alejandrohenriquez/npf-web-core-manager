@@ -33,6 +33,7 @@ import { useUserProfileQuery } from '../../hooks/useUserProfileQuery';
 import { ApiError } from '../../services/apiClient';
 import { projectsService } from '../../services/projectsService';
 import {
+  ApprovalMode,
   OpenApiCiValidationMode,
   ProjectSettingsResponse,
   ProjectSettingsUpdate,
@@ -53,6 +54,41 @@ export const SETTINGS_MAX_LENGTHS = {
   telegram_chat_id: 120,
 } as const;
 
+const APPROVAL_MODE_OPTIONS: ReadonlyArray<{
+  value: ApprovalMode;
+  label: string;
+  helper: string;
+}> = [
+  {
+    value: 'HUMAN',
+    label: 'Aprobación humana obligatoria (HUMAN)',
+    helper: 'Requiere revisión manual desde la consola web antes de avanzar.',
+  },
+  {
+    value: 'REVIEWER_AGENT',
+    label: 'Agente revisor npf-reviewer-agent (REVIEWER_AGENT)',
+    helper: 'Por defecto; permite revisión automática trazable por agente revisor.',
+  },
+  {
+    value: 'AUTO_POLICY',
+    label: 'Automática por política (AUTO_POLICY)',
+    helper: 'Permite aprobación automática basada en políticas verificadas.',
+  },
+];
+
+const VALID_APPROVAL_MODES: ReadonlySet<ApprovalMode> = new Set([
+  'HUMAN',
+  'REVIEWER_AGENT',
+  'AUTO_POLICY',
+]);
+
+function normalizeApprovalMode(value: unknown): ApprovalMode {
+  if (typeof value === 'string' && VALID_APPROVAL_MODES.has(value as ApprovalMode)) {
+    return value as ApprovalMode;
+  }
+  return 'REVIEWER_AGENT';
+}
+
 export interface SettingsFormState {
   github_org: string;
   default_branch: string;
@@ -64,6 +100,7 @@ export interface SettingsFormState {
   verify_test_coverage_before_verifying: boolean;
   min_openspec_coverage_pct: string;
   block_merge_on_open_questions: boolean;
+  approval_mode: ApprovalMode;
   constitution_template: string;
   webhook_target_url: string;
   alert_human_blockers: boolean;
@@ -114,6 +151,7 @@ function toSettingsFormState(settings: ProjectSettingsResponse): SettingsFormSta
     verify_test_coverage_before_verifying: settings.verify_test_coverage_before_verifying,
     min_openspec_coverage_pct: String(settings.min_openspec_coverage_pct ?? 80),
     block_merge_on_open_questions: settings.block_merge_on_open_questions,
+    approval_mode: normalizeApprovalMode(settings.approval_mode),
     constitution_template: settings.constitution_template ?? '',
     webhook_target_url: settings.webhook_target_url ?? '',
     alert_human_blockers: settings.alert_human_blockers,
@@ -209,6 +247,14 @@ export function buildSettingsPatchPayload(
     payload.block_merge_on_open_questions = form.block_merge_on_open_questions;
   }
 
+  const initialApprovalMode = normalizeApprovalMode(initial.approval_mode);
+  if (!VALID_APPROVAL_MODES.has(form.approval_mode)) {
+    errors.approval_mode =
+      'El modo de aprobación seleccionado no es válido. Elige HUMAN, REVIEWER_AGENT o AUTO_POLICY.';
+  } else if (form.approval_mode !== initialApprovalMode) {
+    payload.approval_mode = form.approval_mode;
+  }
+
   const constitutionTemplate = form.constitution_template.trim() || null;
   if (constitutionTemplate !== (initial.constitution_template ?? null)) {
     payload.constitution_template = constitutionTemplate;
@@ -302,7 +348,7 @@ function mapSaveSettingsError(error: unknown): string {
       return 'No tienes permisos de propietario (OWNER) para modificar la configuración de este proyecto.';
     }
     if (error.code === 'VALIDATION_ERROR' || error.status === 422) {
-      return 'Algunos valores no son válidos. Revisa el Chat ID (máx. 120 caracteres), la URL de webhook (http/https), la rama por defecto y el porcentaje de cobertura (0–100).';
+      return 'Algunos valores no son válidos. Revisa el Chat ID (máx. 120 caracteres), la URL de webhook (http/https), la rama por defecto, el modo de aprobación y el porcentaje de cobertura (0–100).';
     }
     return 'No se pudo guardar la configuración del proyecto. Verifica los datos e intenta nuevamente.';
   }
@@ -427,6 +473,7 @@ export const ProjectSettingsView: React.FC = () => {
     verify_test_coverage_before_verifying: false,
     min_openspec_coverage_pct: '80',
     block_merge_on_open_questions: true,
+    approval_mode: 'REVIEWER_AGENT',
     constitution_template: '',
     webhook_target_url: '',
     alert_human_blockers: true,
@@ -1209,6 +1256,49 @@ export const ProjectSettingsView: React.FC = () => {
                   {fieldErrors.min_openspec_coverage_pct && (
                     <p role="alert" className="text-xs text-red-700 font-medium">
                       {fieldErrors.min_openspec_coverage_pct}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="approval-mode"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Modo de aprobación de artefactos
+                  </label>
+                  <select
+                    id="approval-mode"
+                    name="approval_mode"
+                    value={form.approval_mode}
+                    disabled={controlsDisabled}
+                    onChange={(e) => {
+                      clearFieldError('approval_mode');
+                      setForm((prev) => ({
+                        ...prev,
+                        approval_mode: e.target.value as ApprovalMode,
+                      }));
+                    }}
+                    className="flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {APPROVAL_MODE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  {fieldErrors.approval_mode ? (
+                    <p role="alert" className="text-xs text-red-700 font-medium">
+                      {fieldErrors.approval_mode}
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-slate-500">
+                      {
+                        (
+                          APPROVAL_MODE_OPTIONS.find((opt) => opt.value === form.approval_mode) ??
+                          APPROVAL_MODE_OPTIONS[1]
+                        ).helper
+                      }
                     </p>
                   )}
                 </div>

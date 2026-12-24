@@ -188,6 +188,9 @@ describe('changesService', () => {
       '/api/v1/changes/repo%3Aslug/artifacts/specs%2Fui%2Fspec.md/approve',
     );
     expect(fetchMock.mock.calls[1][1]?.method).toBe('POST');
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({
+      approval_source: 'HUMAN_WEB',
+    });
 
     const requestUrl = new URL(String(fetchMock.mock.calls[2][0]));
     expect(requestUrl.pathname).toBe(
@@ -196,6 +199,34 @@ describe('changesService', () => {
     expect(fetchMock.mock.calls[2][1]?.method).toBe('POST');
     expect(JSON.parse(String(fetchMock.mock.calls[2][1]?.body))).toEqual({
       reason: 'Falta escenario 409',
+      approval_source: 'HUMAN_WEB',
+    });
+  });
+
+  it('allows explicit approval_source override in approveArtifact and requestArtifactChanges', async () => {
+    const art = { id: 'a-2', review_status: 'APPROVED' } as ChangeArtifact;
+    const fetchMock = vi.fn().mockImplementation(async () =>
+      new Response(JSON.stringify(art), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    await changesService.approveArtifact('NPF-36.2', 'design', {
+      approval_source: 'REVIEWER_AGENT',
+    });
+    await changesService.requestArtifactChanges('NPF-36.2', 'design', {
+      reason: 'Revisar enum',
+      approval_source: 'SERVICE_TOKEN',
+    });
+
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+      approval_source: 'REVIEWER_AGENT',
+    });
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({
+      reason: 'Revisar enum',
+      approval_source: 'SERVICE_TOKEN',
     });
   });
 });

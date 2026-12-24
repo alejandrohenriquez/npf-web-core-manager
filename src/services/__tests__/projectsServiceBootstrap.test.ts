@@ -218,6 +218,7 @@ describe('projectsService bootstrap & stitch_project_url methods', () => {
         verify_test_coverage_before_verifying: false,
         min_openspec_coverage_pct: 80,
         block_merge_on_open_questions: true,
+        approval_mode: 'REVIEWER_AGENT',
         constitution_template: 'api-first-openspec',
         webhook_target_url: null,
         has_webhook_hmac_secret: false,

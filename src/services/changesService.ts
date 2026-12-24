@@ -1,5 +1,6 @@
 import { request } from './apiClient';
 import {
+  ArtifactApprovePayload,
   ArtifactRequestChangesPayload,
   Change,
   ChangeArtifact,
@@ -114,11 +115,15 @@ export const changesService = {
   approveArtifact: async (
     changeRef: string,
     artifactId: string,
+    payload?: ArtifactApprovePayload,
   ): Promise<ChangeArtifact> => {
     return request<ChangeArtifact>(
       `changes/${encodeURIComponent(changeRef)}/artifacts/${encodeURIComponent(artifactId)}/approve`,
       {
         method: 'POST',
+        body: JSON.stringify({
+          approval_source: payload?.approval_source ?? 'HUMAN_WEB',
+        }),
       },
     );
   },
@@ -132,7 +137,10 @@ export const changesService = {
       `changes/${encodeURIComponent(changeRef)}/artifacts/${encodeURIComponent(artifactId)}/request-changes`,
       {
         method: 'POST',
-        body: JSON.stringify({ reason: payload.reason }),
+        body: JSON.stringify({
+          reason: payload.reason,
+          approval_source: payload.approval_source ?? 'HUMAN_WEB',
+        }),
       },
     );
   },

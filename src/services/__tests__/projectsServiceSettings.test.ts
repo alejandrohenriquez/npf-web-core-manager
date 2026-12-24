@@ -44,6 +44,7 @@ function makeSettingsResponse(): ProjectSettingsResponse {
     verify_test_coverage_before_verifying: true,
     min_openspec_coverage_pct: 80,
     block_merge_on_open_questions: true,
+    approval_mode: 'REVIEWER_AGENT',
     constitution_template: 'base-template',
     webhook_target_url: 'https://hooks.example.com/npf',
     has_webhook_hmac_secret: true,
@@ -108,6 +109,7 @@ describe('projectsService settings & telegram endpoints', () => {
     const payload = {
       telegram_chat_id: null,
       telegram_notify_pr_and_archive_summary: true,
+      approval_mode: 'AUTO_POLICY' as const,
     };
     const result = await projectsService.updateProjectSettings('NPF', payload);
 
@@ -118,6 +120,7 @@ describe('projectsService settings & telegram endpoints', () => {
     expect(sentBody).toEqual({
       telegram_chat_id: null,
       telegram_notify_pr_and_archive_summary: true,
+      approval_mode: 'AUTO_POLICY',
     });
     expect(sentBody).not.toHaveProperty('telegram_bot_token');
     expect(sentBody).not.toHaveProperty('github_pat');

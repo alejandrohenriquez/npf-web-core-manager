@@ -7,7 +7,7 @@ TBD - created by archiving change npf-web-core-manager-npf-31-1. Update Purpose 
 ## Requirements
 
 ### Requirement: Consulta y contadores reales en Bandeja Global de Preguntas (`/questions`)
-La vista `/questions` (`questions-view`) SHALL consultar `GET /api/v1/questions` y `GET /api/v1/questions/summary`, enviando solo filtros soportados por el backend (`status` solo en el listado, `project_key`, `repository_name`, `is_blocking`) y omitiendo vacíos o `ALL` (`[A1]`, `[A3]`, `[D1]`). Ambas consultas SHALL usar el prefijo `['questions']` y `useRealtimeRefetchInterval(4000)` para reutilizar las invalidaciones SSE existentes.
+La vista `/questions` (`questions-view`) SHALL consultar `GET /api/v1/questions` y `/questions/summary` enviando `status` (solo listado), `project_key`, `repository_name`, `is_blocking`, `phase` y `q`, omitiendo vacíos o `ALL` (`[A1]`, `[A3]`, `[D1]`). Ambas usan `['questions']` y `useRealtimeRefetchInterval(4000)`.
 
 #### Scenario: Carga inicial con filtro por defecto OPEN y contadores del servidor
 - **GIVEN** un usuario autenticado navega a `/questions` sin query params
@@ -20,7 +20,7 @@ La vista `/questions` (`questions-view`) SHALL consultar `GET /api/v1/questions`
 - **GIVEN** la bandeja está mostrando preguntas `OPEN`
 - **WHEN** el usuario selecciona el chip `Aplicadas (APPLIED)`
 - **THEN** la URL se actualiza con `?status=APPLIED` usando `replace`
-- **AND** se invoca `GET /api/v1/questions?status=APPLIED` manteniendo sincronizado el resto de filtros activos
+- **AND** se invoca `GET /api/v1/questions?status=APPLIED` manteniendo sincronizado el resto de filtros activos incluyendo `phase` y `q`
 
 ### Requirement: Filtros multi-criterio y sincronización con `?project=` y `?status=`
 `questions-filter-bar` SHALL ofrecer filtros por **Estado**, **Proyecto** (desde `GET /api/v1/projects?limit=200`, sincronizado con `?project=`), **Repositorio** (desde `GET /api/v1/projects/{projectKey}/repositories` con proyecto activo o derivado de las filas en vista global sin N+1), **Fase** (`DISCOVERY`, `PROPOSAL`, `SPECS`, `DESIGN`, `TASKS`, `APPLY`), switch **Solo Bloqueantes**, búsqueda `q` (*debounce* `250 ms`) y `Limpiar filtros` (`[D1]`, `[A3]`).
@@ -42,15 +42,6 @@ La vista `/questions` (`questions-view`) SHALL consultar `GET /api/v1/questions`
 - **GIVEN** existen filtros activos (`project`, `repository_name`, `phase`, `is_blocking` o `q`) que arrojan 0 coincidencias
 - **WHEN** el usuario hace clic en `Limpiar filtros`
 - **THEN** se reinician `project_key`, `repository_name`, `phase`, `is_blocking`, `q` y `status` pasa a `ALL` (actualizando la URL) para evitar permanecer en una vista vacía filtrada
-
-### Requirement: Filtrado local sin truncamiento para `phase` y búsqueda textual `q`
-Dado que `npf-svc-core-manager` no declara `phase` ni `q` y devuelve `/questions` sin paginación (`List[QuestionResponse]`), la UI SHALL aplicar `phase` y `q` en cliente sin enviar parámetros no soportados al servidor e informar el conteo visible respecto al total devuelto para ese estado (`[D1]`).
-
-#### Scenario: Filtrado local por Fase y búsqueda textual sobre lista completa
-- **GIVEN** `GET /api/v1/questions` devuelve 3 preguntas (`DESIGN`, `SPECS`, `APPLY`) para el alcance actual
-- **WHEN** el usuario selecciona la fase `DESIGN` y escribe un término presente en la pregunta `DESIGN`
-- **THEN** no se envían query params `phase` ni `q` al servidor
-- **AND** solo se renderiza la pregunta coincidente junto a un indicador de coincidencias visibles (`Mostrando 1 de 3`) manteniendo los contadores reales del alcance en los chips de estado
 
 ### Requirement: Tarjeta `question-card` con claves legibles, autoría y recomendaciones
 Cada `question-card` SHALL mostrar las claves legibles disponibles (`project_key`, `story_key`, `change_key`, `repository_name`) enlazadas a rutas SPA reales URL-encoded, `phase`, badge `Bloqueante`, estado, `asked_by`, fecha de creación, contexto vía `SafeMarkdownContent` y respuesta registrada con etiquetas resueltas, `answered_by` (`ActorSummary`) y `answered_at` (`[D1]`, `[D2]`, `[A4]`).
@@ -129,3 +120,41 @@ La bandeja `/questions` SHALL conservar los `data-container` canónicos de Stitc
 - **WHEN** se inspecciona el árbol DOM renderizado
 - **THEN** existen `questions-view`, `questions-header`, `questions-inbox`, `questions-filter-bar`, `questions-cards-list`, `question-card` y `question-answer-form` (en preguntas `OPEN`)
 - **AND** no existe el conmutador simulado `Datos | Vacío | Error red` ni direcciones IP fijas del mockup
+
+### Requirement: Question Answer Source Audit Badge and HUMAN_WEB Submission
+`questionsService.answerQuestion` SHALL default `answer_source` to `"HUMAN_WEB"`. `QuestionInteractiveCard` SHALL render `data-container="question-answer-source-badge"` for `ANSWERED`/`APPLIED` questions (and `DISMISSED` if non-null) even when `answered_by` is `null`, hiding it when `OPEN` or `answer_source` is `null` (`[D2]`, `[A4]`).
+
+#### Scenario: Answering a question from web sends HUMAN_WEB answer_source
+- **GIVEN** an authenticated `ARCHITECT` submits an answer in `QuestionInboxList` or `QuestionsInboxView`
+- **WHEN** `questionsService.answerQuestion` executes without an explicit override
+- **THEN** `PATCH /api/v1/questions/{id}/answer` sends JSON body including `selected_options`, `answer_text`, and `answer_source: "HUMAN_WEB"`
+
+#### Scenario: Render answer_source badge for HUMAN_WEB, AUTO_RECOMMENDED, and SERVICE_TOKEN
+- **GIVEN** answered or applied questions with `answer_source` equal to `"HUMAN_WEB"`, `"AUTO_RECOMMENDED"`, and `"SERVICE_TOKEN"` (including `answered_by: null`)
+- **WHEN** `QuestionInteractiveCard` renders each card
+- **THEN** each displays `question-answer-source-badge` with distinct Spanish labels and styling containing the exact enum code (`HUMAN_WEB`, `AUTO_RECOMMENDED`, or `SERVICE_TOKEN`) even when `answered_by` is absent
+
+#### Scenario: Omit answer_source badge for OPEN or pre-022 null records
+- **GIVEN** an `OPEN` question with `answer_source: null` and a pre-`022` `APPLIED` question with `answer_source: null`
+- **WHEN** `QuestionInteractiveCard` renders both cards
+- **THEN** neither card renders `question-answer-source-badge`
+
+### Requirement: Delegación SQL de `phase` y `q` en `/questions` y `/questions/summary`
+`questionsService`, `useQuestionsInboxQuery` y `QuestionsInboxView` SHALL enviar `phase` (uppercase, omitiendo vacío/`ALL`) y `q` (trim, omitiendo vacío) tanto a `GET /api/v1/questions` como a `GET /api/v1/questions/summary`, renderizando las filas del servidor sin filtrado local ni aviso compensatorio (`[A1]`, `[A3]`, `[D1]`).
+
+#### Scenario: Filtrado server-side por `phase` y búsqueda textual `q` con debounce
+- **GIVEN** la bandeja `/questions?project=NPF&status=OPEN` está cargada
+- **WHEN** el usuario selecciona la fase `DESIGN` y escribe `"  specs/ui/spec.md  "` en el buscador
+- **THEN** tras un debounce de `250 ms` en `q`, `questionsService.getQuestions` recibe `{ status: 'OPEN', project_key: 'NPF', phase: 'DESIGN', q: 'specs/ui/spec.md' }`
+- **AND** `questionsService.getQuestionsSummary` recibe `{ project_key: 'NPF', phase: 'DESIGN', q: 'specs/ui/spec.md' }` sin `status`
+- **AND** `QuestionsInboxView` renderiza exactamente las filas devueltas por el servidor sin mostrar el aviso `filtrado local por fase/búsqueda`
+
+#### Scenario: Omisión de `phase=ALL` y búsqueda en blanco en URL y queryKey
+- **GIVEN** el usuario mantiene `phase="ALL"` o introduce solo espacios en `q`
+- **WHEN** `questionsService` y `useQuestionsInboxQuery` construyen la consulta
+- **THEN** ni `/questions` ni `/questions/summary` incluyen los query params `phase` o `q`
+
+#### Scenario: Error HTTP `422 VALIDATION_ERROR` por filtro inválido muestra mensaje sanitizado
+- **GIVEN** `GET /api/v1/questions` responde `422` con `code: "VALIDATION_ERROR"` ante un filtro inválido
+- **WHEN** `QuestionsInboxView` renderiza el estado de error
+- **THEN** muestra `questions-error-state` con el mensaje sanitizado en español de `mapQuestionsLoadError` y botón `Reintentar`

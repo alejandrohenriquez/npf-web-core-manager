@@ -325,4 +325,131 @@ describe('ChangeInspectView', () => {
       within(designPanel).getByRole('button', { name: /Solicitar cambios/i }),
     ).toBeDisabled();
   });
+
+  it('renders artifact-approval-source-badge for all 4 origins including actor=null and stale, and hides on UNREVIEWED or pre-022 null', async () => {
+    const change = makeCompleteChange();
+    change.artifacts = [
+      makeArtifact({
+        id: 'art-prop',
+        artifact_id: 'proposal',
+        rel_path: 'proposal.md',
+        review_status: 'APPROVED',
+        approved_by: null,
+        approval_source: 'REVIEWER_AGENT',
+        is_approval_stale: false,
+      }),
+      makeArtifact({
+        id: 'art-design',
+        artifact_id: 'design',
+        rel_path: 'design.md',
+        review_status: 'APPROVED',
+        approved_by: {
+          id: 'u-1',
+          username: 'ana',
+          full_name: 'Ana Arquitecta',
+          name: 'Ana',
+          primary_role: 'ARCHITECT',
+          role: 'ARCHITECT',
+        },
+        approval_source: 'HUMAN_WEB',
+        is_approval_stale: true,
+      }),
+      makeArtifact({
+        id: 'art-spec-needs',
+        artifact_id: 'spec-needs',
+        rel_path: 'specs/needs/spec.md',
+        review_status: 'NEEDS_CHANGES',
+        requested_changes_by: null,
+        requested_changes_reason: 'Ajustar contrato',
+        approval_source: 'HUMAN_WEB',
+      }),
+      makeArtifact({
+        id: 'art-spec-auto',
+        artifact_id: 'spec-auto',
+        rel_path: 'specs/auto/spec.md',
+        review_status: 'APPROVED',
+        approved_by: null,
+        approval_source: 'AUTO_POLICY',
+      }),
+      makeArtifact({
+        id: 'art-spec-svc',
+        artifact_id: 'spec-svc',
+        rel_path: 'specs/svc/spec.md',
+        review_status: 'APPROVED',
+        approved_by: null,
+        approval_source: 'SERVICE_TOKEN',
+      }),
+      makeArtifact({
+        id: 'art-spec-legacy',
+        artifact_id: 'spec-legacy',
+        rel_path: 'specs/legacy/spec.md',
+        review_status: 'APPROVED',
+        approved_by: null,
+        approval_source: null,
+      }),
+      makeArtifact({
+        id: 'art-spec-unrev',
+        artifact_id: 'spec-unrev',
+        rel_path: 'specs/unrev/spec.md',
+        review_status: 'UNREVIEWED',
+        approved_by: null,
+        approval_source: null,
+      }),
+    ];
+    vi.spyOn(changesService, 'getChange').mockResolvedValue(change);
+    const user = userEvent.setup();
+
+    renderInspectRoute();
+
+    const proposalPanel = await waitFor(() => {
+      const el = document.querySelector('[data-container="openspec-proposal-panel"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    const designPanel = document.querySelector(
+      '[data-container="openspec-design-panel"]',
+    ) as HTMLElement;
+    const specPanel = document.querySelector(
+      '[data-container="openspec-spec-panel"]',
+    ) as HTMLElement;
+
+    // actor=null REVIEWER_AGENT badge visible
+    const proposalBadge = proposalPanel.querySelector(
+      '[data-container="artifact-approval-source-badge"]',
+    );
+    expect(proposalBadge).not.toBeNull();
+    expect(proposalBadge).toHaveTextContent('Aprobado · Agente revisor (REVIEWER_AGENT)');
+
+    // Stale APPROVED retains badge alongside stale banner
+    expect(designPanel.querySelector('[data-container="artifact-stale-banner"]')).not.toBeNull();
+    const designBadge = designPanel.querySelector(
+      '[data-container="artifact-approval-source-badge"]',
+    );
+    expect(designBadge).toHaveTextContent('Aprobado · Web (HUMAN_WEB)');
+
+    // Spec panel: AUTO_POLICY (sorted first)
+    expect(
+      specPanel.querySelector('[data-container="artifact-approval-source-badge"]'),
+    ).toHaveTextContent('Aprobado · Política auto (AUTO_POLICY)');
+
+    // Pre-022 APPROVED with null source hides badge
+    await user.click(within(specPanel).getByRole('button', { name: 'specs/legacy/spec.md' }));
+    expect(specPanel.querySelector('[data-container="artifact-approval-source-badge"]')).toBeNull();
+
+    // NEEDS_CHANGES + HUMAN_WEB shows distinct red styling
+    await user.click(within(specPanel).getByRole('button', { name: 'specs/needs/spec.md' }));
+    const needsBadge = specPanel.querySelector('[data-container="artifact-approval-source-badge"]');
+    expect(needsBadge).toHaveTextContent('Ajustes · Web (HUMAN_WEB)');
+    expect(needsBadge?.className).toContain('bg-red-50');
+
+    // SERVICE_TOKEN
+    await user.click(within(specPanel).getByRole('button', { name: 'specs/svc/spec.md' }));
+    expect(
+      specPanel.querySelector('[data-container="artifact-approval-source-badge"]'),
+    ).toHaveTextContent('Aprobado · Servicio (SERVICE_TOKEN)');
+
+    // UNREVIEWED hides badge
+    await user.click(within(specPanel).getByRole('button', { name: 'specs/unrev/spec.md' }));
+    expect(specPanel.querySelector('[data-container="artifact-approval-source-badge"]')).toBeNull();
+  });
 });

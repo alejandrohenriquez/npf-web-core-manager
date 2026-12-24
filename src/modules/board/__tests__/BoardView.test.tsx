@@ -145,23 +145,23 @@ describe('BoardView', () => {
     vi.restoreAllMocks();
   });
 
-  it('sends all 6 filters with limit=500 and debounce, applies client fallback only for external_ref, and clears filters', async () => {
+  it('sends all 6 filters with limit=500 and debounce, delegates external_ref and has_open_questions to backend without client fallback, and clears filters', async () => {
     const storyMatch = makeStory({
       id: 'story-match',
       key: 'NPF-30',
       title: 'Título diferente del backend',
       external_refs: ['HU-030'],
     });
-    const storyOtherRef = makeStory({
+    const storyServerOnly = makeStory({
       id: 'story-other',
       key: 'NPF-31',
-      title: 'Otra historia',
+      title: 'Otra historia devuelta por servidor',
       external_refs: ['BUG-99'],
     });
 
     const getStoriesSpy = vi
       .spyOn(storiesService, 'getStories')
-      .mockResolvedValue([storyMatch, storyOtherRef]);
+      .mockResolvedValue([storyMatch, storyServerOnly]);
 
     renderBoardView();
 
@@ -172,6 +172,10 @@ describe('BoardView', () => {
 
     expect(getStoriesSpy).toHaveBeenCalledWith('NPF', { limit: 500 });
 
+    const externalRefInput = screen.getByLabelText('Filtrar por referencia externa');
+    expect(externalRefInput.getAttribute('title')).toMatch(/SQL/i);
+    expect(externalRefInput.getAttribute('title')).not.toMatch(/respaldo local|JSONB/i);
+
     fireEvent.change(screen.getByLabelText('Filtrar por épica'), { target: { value: 'NPF-E2' } });
     fireEvent.change(screen.getByLabelText('Filtrar por repositorio'), {
       target: { value: 'npf-web-core-manager' },
@@ -181,7 +185,7 @@ describe('BoardView', () => {
     fireEvent.change(screen.getByLabelText('Buscar historias por clave o título'), {
       target: { value: 'webhook' },
     });
-    fireEvent.change(screen.getByLabelText('Filtrar por referencia externa'), {
+    fireEvent.change(externalRefInput, {
       target: { value: 'hu-030' },
     });
 
@@ -197,10 +201,9 @@ describe('BoardView', () => {
       });
     });
 
-    // Does NOT locally filter by `q` ("webhook" doesn't match NPF-30's title),
-    // but DOES apply case-insensitive local fallback exclusively for `external_ref` ("hu-030").
+    // Renders exactly what the backend returns with no client-side fallback on `q` or `external_ref`.
     expect(screen.getByText('NPF-30')).toBeInTheDocument();
-    expect(screen.queryByText('NPF-31')).not.toBeInTheDocument();
+    expect(screen.getByText('NPF-31')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Limpiar filtros/i }));
 

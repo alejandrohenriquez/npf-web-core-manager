@@ -1,12 +1,56 @@
 import { ApiError } from '../../services/apiClient';
 import {
   OpenQuestion,
+  QuestionAnswerSource,
   QuestionPhase,
   QuestionStatus,
   QuestionStatusFilter,
   QuestionSummaryResponse,
   UserProfileResponse,
 } from '../../types';
+
+export interface QuestionSourceBadgeMeta {
+  source: QuestionAnswerSource;
+  label: string;
+  badgeClass: string;
+}
+
+const QUESTION_SOURCE_LABELS: Record<QuestionAnswerSource, string> = {
+  HUMAN_WEB: 'Web',
+  AUTO_RECOMMENDED: 'Recomendación auto',
+  SERVICE_TOKEN: 'Servicio',
+};
+
+const QUESTION_SOURCE_CLASSES: Record<QuestionAnswerSource, string> = {
+  HUMAN_WEB: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  AUTO_RECOMMENDED: 'bg-amber-50 text-amber-900 border-amber-300',
+  SERVICE_TOKEN: 'bg-slate-100 text-slate-700 border-slate-300',
+};
+
+export function getQuestionAnswerSourceMeta(
+  source?: QuestionAnswerSource | string | null,
+  status?: QuestionStatus | string | null,
+): QuestionSourceBadgeMeta | null {
+  if (!source || !status || status === 'OPEN') {
+    return null;
+  }
+  if (status !== 'ANSWERED' && status !== 'APPLIED' && status !== 'DISMISSED') {
+    return null;
+  }
+  if (!(source in QUESTION_SOURCE_LABELS)) {
+    return null;
+  }
+  const typedSource = source as QuestionAnswerSource;
+  const badgeClass =
+    status === 'DISMISSED'
+      ? 'bg-slate-100 text-slate-600 border-slate-300'
+      : QUESTION_SOURCE_CLASSES[typedSource];
+  return {
+    source: typedSource,
+    label: `Origen: ${QUESTION_SOURCE_LABELS[typedSource]} (${typedSource})`,
+    badgeClass,
+  };
+}
 
 export interface QuestionStatusMeta {
   status: QuestionStatus;
@@ -140,44 +184,6 @@ export function computeSummaryFromQuestions(questions: OpenQuestion[]): Question
     else if (question.status === 'DISMISSED') summary.DISMISSED += 1;
   }
   return summary;
-}
-
-export interface LocalQuestionFilters {
-  phase?: 'ALL' | QuestionPhase;
-  q?: string;
-}
-
-export function filterQuestionsLocally(
-  questions: OpenQuestion[],
-  filters: LocalQuestionFilters,
-): OpenQuestion[] {
-  const phaseFilter = filters.phase && filters.phase !== 'ALL' ? filters.phase.toUpperCase() : '';
-  const query = filters.q?.trim().toLowerCase() ?? '';
-
-  if (!phaseFilter && !query) {
-    return questions;
-  }
-
-  return questions.filter((question) => {
-    if (phaseFilter && (question.phase || '').toUpperCase() !== phaseFilter) {
-      return false;
-    }
-    if (!query) {
-      return true;
-    }
-    const haystacks: Array<string | null | undefined> = [
-      question.question_text,
-      question.question,
-      question.context,
-      question.project_key,
-      question.story_key,
-      question.change_key,
-      question.repository_name,
-      question.applied_note,
-      ...(question.applied_files ?? []),
-    ];
-    return haystacks.some((value) => typeof value === 'string' && value.toLowerCase().includes(query));
-  });
 }
 
 export function resolveSelectedOptionLabels(

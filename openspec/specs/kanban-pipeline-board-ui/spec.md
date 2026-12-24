@@ -23,28 +23,6 @@ La aplicación SHALL renderizar en `/projects/:projectKey/kanban` (`data-contain
 - **THEN** las historias `CANCELLED` no se mezclan dentro de ninguna de las 7 columnas
 - **AND** la interfaz muestra un indicador informativo discreto con el conteo de historias canceladas fuera del tablero (`N cancelada(s) fuera del tablero`)
 
-### Requirement: Filtros y búsqueda backend en `BoardFilterToolbar` y `useStoriesBoardQuery`
-`BoardFilterToolbar` (`data-container="board-filter-toolbar"`) y `useStoriesBoardQuery` SHALL consultar `GET /api/v1/projects/{projectRef}/stories?limit=500` con `q`, `epic_ref`, `repository_name`, `priority`, `external_ref` y `has_open_questions`, sin filtrar `q` en cliente y aplicando respaldo local explícito solo para `external_ref` (`[D1]`, `[A1]`, `[A3]`).
-
-#### Scenario: Búsqueda backend `q` con debounce y filtros combinados
-- **GIVEN** el tablero Kanban de `NPF` está cargado
-- **WHEN** el usuario escribe `"webhook"` en el buscador `q`, escribe `"HU-030"` en `external_ref`, selecciona la épica `NPF-E2`, el repositorio `npf-web-core-manager`, la prioridad `HIGH` y activa `Solo con preguntas abiertas`
-- **THEN** tras un debounce de `250 ms` en entradas de texto, `useStoriesBoardQuery` solicita `GET /api/v1/projects/NPF/stories` incluyendo `q=webhook`, `external_ref=HU-030`, `epic_ref=NPF-E2`, `repository_name=npf-web-core-manager`, `priority=HIGH`, `has_open_questions=true` y `limit=500`
-- **AND** omite los parámetros vacíos o sin seleccionar y utiliza `encodeURIComponent(projectRef)` en la ruta
-
-#### Scenario: Respaldo local explícito para `external_ref` y mitigación `limit=500` para `has_open_questions`
-- **GIVEN** `npf-svc-core-manager/app/api.py` declara `external_ref` en la firma de `GET /api/v1/projects/{project_ref}/stories` pero no lo aplica en SQL, y evalúa `has_open_questions` en Python después del conteo `total` y `LIMIT`/`OFFSET`
-- **AND** la decisión `send_all_plus_client_external_ref_guard` (`b150376c-df7a-4f1f-9ac0-ec4bea500eb8`) mantiene el alcance exclusivamente en `npf-web-core-manager`
-- **WHEN** el usuario introduce `"hu-030"` en `external_ref` en `board-filter-toolbar`
-- **THEN** tras un debounce de `250 ms`, `useStoriesBoardQuery` envía `external_ref=hu-030` junto con los demás filtros activos y `limit=500` a `GET /api/v1/projects/{projectRef}/stories`
-- **AND** `BoardView` aplica el respaldo local explícito y exclusivo para `external_ref` (coincidencia case-insensitive sobre `story.external_refs`), sin introducir filtrado local sobre `q`, `epic_ref`, `repository_name`, `priority` ni `has_open_questions`
-- **AND** la deuda contractual de `npf-svc-core-manager` (implementar `external_ref` en SQL JSONB y mover `has_open_questions` antes de `COUNT`/`LIMIT`/`OFFSET`) queda documentada para un Change backend posterior
-
-#### Scenario: Limpiar filtros activos
-- **GIVEN** el usuario tiene al menos un filtro activo en `board-filter-toolbar`
-- **WHEN** pulsa `Limpiar filtros`
-- **THEN** se restablecen `q`, `epic_ref`, `repository_name`, `priority`, `external_ref` y `has_open_questions` a sus valores iniciales y se vuelve a consultar el tablero sin filtros
-
 ### Requirement: Tarjeta de historia (`story-card`) enriquecida y apertura de detalle
 `BoardStoryCard` (`data-container="story-card"`) SHALL alinear su contenido con Stitch `node_e87a37a23ec740b99cab3d42ee969ed0` y `05-frontend-web.md` §3.3, permitiendo abrir `StoryDetailSheet` mediante clic o teclado (`[A4]`).
 
@@ -96,3 +74,23 @@ La vista `/projects/:projectKey/kanban` SHALL preservar los `data-container` can
 - **WHEN** se inspecciona el DOM de `/projects/:projectKey/kanban`
 - **THEN** están presentes `board-view`, `board-header`, `board-filter-toolbar`, `board-kanban`, `board-column-pending`, `board-column-planning`, `board-column-blocked`, `board-column-ready`, `board-column-applying`, `board-column-verifying`, `board-column-done` y `story-card` (cuando hay historias), más `board-readonly-banner`, `board-loading-state`, `board-empty-state`, `board-error-state`, `new-story-dialog` y `board-new-story-error` en sus respectivos estados
 - **AND** no existe ningún `data-container` fuera de `kebab-case` ni datos hardcodeados de mockup (`OD-10..OD-19`, `192.168.31.30:8010`, `AT`)
+
+### Requirement: Filtros y búsqueda SQL en `BoardFilterToolbar` y `useStoriesBoardQuery`
+`BoardFilterToolbar` (`data-container="board-filter-toolbar"`) y `useStoriesBoardQuery` SHALL delegar `q`, `epic_ref`, `repository_name`, `priority`, `external_ref` y `has_open_questions` al backend `GET /api/v1/projects/{projectRef}/stories?limit=500`, sin filtrado compensatorio en cliente (`[D1]`, `[A1]`, `[A3]`).
+
+#### Scenario: Búsqueda backend `q` con debounce y filtros combinados
+- **GIVEN** el tablero Kanban de `NPF` está cargado
+- **WHEN** el usuario escribe `"webhook"` en `q`, `"HU-030"` en `external_ref`, selecciona la épica `NPF-E2`, el repositorio `npf-web-core-manager`, la prioridad `HIGH` y activa `Solo con preguntas abiertas`
+- **THEN** tras un debounce de `250 ms` en entradas de texto, `useStoriesBoardQuery` solicita `GET /api/v1/projects/NPF/stories` con `q=webhook`, `external_ref=HU-030`, `epic_ref=NPF-E2`, `repository_name=npf-web-core-manager`, `priority=HIGH`, `has_open_questions=true` y `limit=500`
+- **AND** omite los parámetros vacíos o sin seleccionar y usa `encodeURIComponent(projectRef)` en la ruta
+
+#### Scenario: Delegación SQL de `external_ref` y `has_open_questions` sin respaldo en cliente
+- **GIVEN** `npf-svc-core-manager` filtra `external_ref` en SQL sobre `story_external_refs` (literal case-insensitive) y evalúa `has_open_questions` (`OPEN`/`ANSWERED`) antes de `COUNT`/`LIMIT`/`OFFSET`
+- **WHEN** el usuario filtra por `"hu-030"` en `external_ref` o activa `Solo con preguntas abiertas` y el backend devuelve `[storyA]` (incluso si `storyA.external_refs` no coincide en cliente)
+- **THEN** `BoardView` envía `external_ref=hu-030` (y/o `has_open_questions=true`) al backend y renderiza exactamente la respuesta recibida sin invocar filtrado local por `external_ref`
+- **AND** el tooltip del campo `external_ref` en `BoardFilterToolbar` describe el filtrado SQL en servidor sin mencionar respaldo local ni JSONB
+
+#### Scenario: Limpiar filtros activos
+- **GIVEN** el usuario tiene al menos un filtro activo en `board-filter-toolbar`
+- **WHEN** pulsa `Limpiar filtros`
+- **THEN** se restablecen `q`, `epic_ref`, `repository_name`, `priority`, `external_ref` y `has_open_questions` a sus valores iniciales y se vuelve a consultar el tablero sin filtros

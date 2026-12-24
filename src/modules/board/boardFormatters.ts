@@ -115,23 +115,6 @@ export function resolveStoryPipelineStage(
   return LEGACY_STATUS_TO_PIPELINE_STAGE[legacyKey] ?? 'PENDING';
 }
 
-/**
- * Respaldo local explícito y exclusivo para `external_ref` (decisión
- * `send_all_plus_client_external_ref_guard`, b150376c-df7a-4f1f-9ac0-ec4bea500eb8).
- * `npf-svc-core-manager` declara `external_ref` en `app/api.py:2054` sin aplicarlo en SQL.
- */
-export function filterStoriesByExternalRef(stories: Story[], externalRef: string): Story[] {
-  const needle = externalRef.trim().toLowerCase();
-  if (!needle) {
-    return stories;
-  }
-  return stories.filter((story) =>
-    (story.external_refs ?? []).some(
-      (ref) => typeof ref === 'string' && ref.toLowerCase().includes(needle),
-    ),
-  );
-}
-
 export interface StoryPriorityMeta {
   priority: StoryPriority;
   label: string;

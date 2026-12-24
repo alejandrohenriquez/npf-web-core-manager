@@ -15,6 +15,12 @@ function normalizeSummaryParams(params?: QuestionsSummaryParams): QuestionsSumma
   const changeRef = params.change_ref?.trim();
   if (changeRef) normalized.change_ref = changeRef;
   if (params.is_blocking === true) normalized.is_blocking = true;
+  const phase = params.phase?.trim().toUpperCase();
+  if (phase && phase !== 'ALL') {
+    normalized.phase = phase as QuestionsSummaryParams['phase'];
+  }
+  const q = params.q?.trim();
+  if (q) normalized.q = q;
   return normalized;
 }
 
