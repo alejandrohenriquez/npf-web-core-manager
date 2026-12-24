@@ -641,4 +641,53 @@ describe('ProfileView integration', () => {
       expect(screen.queryByRole('button', { name: 'Revocar' })).not.toBeInTheDocument();
     });
   });
+
+  it('shows profile-admin-users-link exclusively for system admins and syncs must_change_password from /users/me', async () => {
+    globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/users/me/sessions')) {
+        return new Response(JSON.stringify(makeSessions()), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify(makeProfile({ is_system_admin: true, must_change_password: false })),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    const { container, unmount } = renderProfileRoute();
+    await waitFor(() => {
+      expect(container.querySelector('[data-container="profile-admin-users-link"]')).not.toBeNull();
+    });
+    expect(container.querySelector('[data-container="profile-admin-users-link"]')).toHaveAttribute(
+      'href',
+      '/admin/users'
+    );
+    unmount();
+
+    // Standard user without system admin does not see link; must_change_password=true syncs into storage
+    authStorage.saveTokenResponse(makeAuthResponse({ is_system_admin: false, must_change_password: false }), true);
+    globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/users/me/sessions')) {
+        return new Response(JSON.stringify(makeSessions()), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify(makeProfile({ is_system_admin: false, must_change_password: true })),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    const standardRender = renderProfileRoute();
+    await waitFor(() => {
+      expect(authStorage.getSession()?.user.must_change_password).toBe(true);
+    });
+    expect(standardRender.container.querySelector('[data-container="profile-admin-users-link"]')).toBeNull();
+    standardRender.unmount();
+  });
 });

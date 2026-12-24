@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
@@ -9,12 +9,16 @@ import {
   ArrowRight,
   ArrowUpRight,
   BarChart3,
+  Bell,
+  BookOpen,
+  Bot,
   CheckCircle2,
   CheckSquare,
   ChevronDown,
   ChevronRight,
   Clock,
   FileText,
+  FolderGit2,
   GitBranch,
   HelpCircle,
   Kanban,
@@ -23,13 +27,32 @@ import {
   Minus,
   Package,
   Play,
+  RefreshCw,
   Settings,
   ShieldAlert,
   Sparkles,
 } from 'lucide-react';
 import { useProjectDashboardQuery } from '../../hooks/useProjectDashboardQuery';
+import { useUserProfileQuery } from '../../hooks/useUserProfileQuery';
+import { useRealtimeEvents } from '../realtime/RealtimeEventsContext';
 import { changesService } from '../../services/changesService';
+import { projectsService } from '../../services/projectsService';
 import { storiesService } from '../../services/storiesService';
+import { canReviewArtifactsForProject } from '../changes/changeFormatters';
+import {
+  buildPhaseDistribution,
+  CockpitPendingGroupingMode,
+  CockpitThroughputMetric,
+  CockpitThroughputWindow,
+  formatActiveAgentLabel,
+  formatRealtimeBadge,
+  formatTrendBadge,
+  getExecutionStateMeta,
+  getPhaseMeta,
+  getThroughputSummary,
+  groupPendingQueue,
+  mapCockpitError,
+} from './cockpitFormatters';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
@@ -40,10 +63,9 @@ import { OpenSpecArtifactGraph, OpenSpecStageKey } from '../openspec/OpenSpecArt
 import { OpenSpecArtifactReadOnlyViewer } from '../openspec/OpenSpecArtifactReadOnlyViewer';
 import {
   Change,
+  DashboardActiveChangeHealth,
   DashboardCompletedChangeItem,
   DashboardCompletedStoryItem,
-  DashboardExecutionQueueItem,
-  DashboardExecutionState,
   DashboardReviewItem,
   DashboardThroughputBucket,
   Story,
@@ -54,11 +76,15 @@ interface ProjectOperationsDashboardProps {
 }
 
 type ProgressUnit = 'STORIES' | 'TASKS';
-type ThroughputWindow = '24H' | '7D';
-type ThroughputMetric = 'TASKS' | 'CHANGES' | 'STORIES';
-type PendingGroupingMode = 'STATUS' | 'MODULE';
 type ClosuresTab = 'STORIES' | 'CHANGES';
 type TrayTab = 'HUMAN' | 'PIPELINE' | 'DEPENDENCIES';
+
+const ARTIFACT_PIPELINE_STEPS: ReadonlyArray<{ key: string; label: string }> = [
+  { key: 'proposal', label: 'proposal' },
+  { key: 'specs', label: 'specs' },
+  { key: 'design', label: 'design' },
+  { key: 'tasks', label: 'tasks' },
+];
 
 function formatRelativeTime(isoDate: string): string {
   const date = new Date(isoDate);
@@ -101,7 +127,7 @@ function formatDuration(totalSeconds: number): string {
   return `${secs}s`;
 }
 
-function formatBucketLabel(bucketStartIso: string, window: ThroughputWindow): string {
+function formatBucketLabel(bucketStartIso: string, window: CockpitThroughputWindow): string {
   const d = new Date(bucketStartIso);
   if (Number.isNaN(d.getTime())) return '';
   if (window === '24H') {
@@ -167,40 +193,6 @@ const PRIORITY_DOT_CLASS: Record<string, string> = {
   CRITICAL: 'bg-red-600',
 };
 
-const EXECUTION_STATE_META: Record<
-  DashboardExecutionState,
-  { label: string; className: string }
-> = {
-  IN_PROGRESS: {
-    label: 'En curso',
-    className: 'bg-indigo-100 text-indigo-800 border-indigo-200',
-  },
-  READY: {
-    label: 'Lista',
-    className: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-  },
-  NEEDS_APPROVAL: {
-    label: 'Aprobación',
-    className: 'bg-amber-100 text-amber-800 border-amber-200',
-  },
-  BLOCKED_QUESTION: {
-    label: 'Pregunta',
-    className: 'bg-red-100 text-red-800 border-red-200',
-  },
-  VERIFYING: {
-    label: 'Verifying',
-    className: 'bg-purple-100 text-purple-800 border-purple-200',
-  },
-  PLANNING: {
-    label: 'Planning',
-    className: 'bg-slate-100 text-slate-700 border-slate-200',
-  },
-  BLOCKED_DEPENDENCY: {
-    label: 'Espera dep.',
-    className: 'bg-orange-100 text-orange-800 border-orange-200',
-  },
-};
-
 function getReviewBadgeMeta(item: DashboardReviewItem): { label: string; className: string } {
   if (item.kind === 'BLOCKING_QUESTION') {
     return { label: 'PREGUNTA', className: 'bg-red-100 text-red-800 border-red-200' };
@@ -229,30 +221,78 @@ function getReviewBadgeMeta(item: DashboardReviewItem): { label: string; classNa
   return { label: 'PLANNING', className: 'bg-slate-100 text-slate-700 border-slate-200' };
 }
 
+function getTrendBadgeClass(direction: 'UP' | 'DOWN' | 'FLAT'): string {
+  if (direction === 'UP') {
+    return 'bg-emerald-50 text-emerald-700 border border-emerald-200';
+  }
+  if (direction === 'DOWN') {
+    return 'bg-amber-50 text-amber-800 border border-amber-200';
+  }
+  return 'bg-slate-100 text-slate-600 border border-slate-200';
+}
+
 export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProps> = ({
   projectKey,
 }) => {
   const queryClient = useQueryClient();
-  const { data: dashboard, isLoading, isError } = useProjectDashboardQuery(projectKey, 30);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const storyQueryParam = searchParams.get('story')?.trim() || null;
+  const encodedProjectKey = encodeURIComponent(projectKey);
+
+  const { connectionState } = useRealtimeEvents();
+  const realtimeBadge = formatRealtimeBadge(connectionState);
+
+  const {
+    data: dashboard,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useProjectDashboardQuery(projectKey, 30);
+  const profileQuery = useUserProfileQuery();
+  const projectQuery = useQuery({
+    queryKey: ['project', projectKey],
+    queryFn: () => projectsService.getProject(projectKey),
+    enabled: Boolean(projectKey),
+  });
+  const isArchived = projectQuery.data?.status === 'ARCHIVED';
+  const canReviewArtifacts =
+    !profileQuery.isLoading &&
+    canReviewArtifactsForProject(profileQuery.data, profileQuery.isError, projectKey);
 
   const [progressUnit, setProgressUnit] = useState<ProgressUnit>('STORIES');
-  const [throughputWindow, setThroughputWindow] = useState<ThroughputWindow>('24H');
-  const [throughputMetric, setThroughputMetric] = useState<ThroughputMetric>('TASKS');
+  const [throughputWindow, setThroughputWindow] = useState<CockpitThroughputWindow>('24H');
+  const [throughputMetric, setThroughputMetric] = useState<CockpitThroughputMetric>('TASKS');
   const [hoveredBucketIdx, setHoveredBucketIdx] = useState<number | null>(null);
 
   const [trayExpanded, setTrayExpanded] = useState<boolean>(false);
   const [trayTab, setTrayTab] = useState<TrayTab>('HUMAN');
 
-  const [pendingGrouping, setPendingGrouping] = useState<PendingGroupingMode>('STATUS');
+  const [pendingGrouping, setPendingGrouping] = useState<CockpitPendingGroupingMode>('STATUS');
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [closuresTab, setClosuresTab] = useState<ClosuresTab>('STORIES');
   const [expandedBatches, setExpandedBatches] = useState<Record<string, boolean>>({});
 
-  const [selectedStoryKey, setSelectedStoryKey] = useState<string | null>(null);
+  const [selectedStoryKey, setSelectedStoryKey] = useState<string | null>(storyQueryParam);
   const [inspectedChangeRef, setInspectedChangeRef] = useState<string | null>(null);
   const [inspectTab, setInspectTab] = useState<'tasks' | 'artifacts'>('tasks');
   const [selectedArtifactPath, setSelectedArtifactPath] = useState<string>('');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (storyQueryParam) {
+      setSelectedStoryKey(storyQueryParam);
+    }
+  }, [storyQueryParam]);
+
+  const handleCloseStorySheet = () => {
+    setSelectedStoryKey(null);
+    if (searchParams.has('story')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('story');
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -286,59 +326,29 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
   const pipelineItems = dashboard?.pipeline_pending_items || [];
   const dependencyWaits = dashboard?.dependency_waits || [];
 
+  const activeChangesList: DashboardActiveChangeHealth[] = useMemo(() => {
+    const list = dashboard?.engine_health?.active_changes;
+    if (Array.isArray(list) && list.length > 0) {
+      return list;
+    }
+    return dashboard?.engine_health?.active_change ? [dashboard.engine_health.active_change] : [];
+  }, [dashboard?.engine_health?.active_change, dashboard?.engine_health?.active_changes]);
+
+  const activeHealth = dashboard?.engine_health?.active_change || activeChangesList[0] || null;
+
   const liveElapsedSeconds = useMemo(() => {
-    const activeCh = dashboard?.engine_health?.active_change;
-    if (!activeCh || activeCh.phase !== 'APPLYING') return 0;
-    const refIso = activeCh.last_progress_at || activeCh.started_at;
-    if (!refIso) return activeCh.elapsed_seconds || 0;
+    if (!activeHealth || activeHealth.phase !== 'APPLYING') return 0;
+    const refIso = activeHealth.last_progress_at || activeHealth.started_at;
+    if (!refIso) return activeHealth.elapsed_seconds || 0;
     const refMs = new Date(refIso).getTime();
-    if (Number.isNaN(refMs)) return activeCh.elapsed_seconds || 0;
+    if (Number.isNaN(refMs)) return activeHealth.elapsed_seconds || 0;
     return Math.max(0, Math.floor((nowMs - refMs) / 1000));
-  }, [dashboard?.engine_health?.active_change, nowMs]);
+  }, [activeHealth, nowMs]);
 
-  const groupedPending = useMemo(() => {
-    if (pendingGrouping === 'STATUS') {
-      const buckets: Array<{ id: string; label: string; color?: string; items: DashboardExecutionQueueItem[] }> = [
-        { id: 'ACTIVE', label: 'En curso / Listas', color: '#4f46e5', items: [] },
-        { id: 'PLANNING', label: 'Por planificar', color: '#64748b', items: [] },
-        { id: 'BLOCKED', label: 'Espera dependencia / Revisión', color: '#ea580c', items: [] },
-      ];
-      for (const st of executionQueue) {
-        if (
-          st.execution_state === 'IN_PROGRESS' ||
-          st.execution_state === 'READY' ||
-          st.execution_state === 'VERIFYING'
-        ) {
-          buckets[0].items.push(st);
-        } else if (st.execution_state === 'PLANNING') {
-          buckets[1].items.push(st);
-        } else {
-          buckets[2].items.push(st);
-        }
-      }
-      return buckets.filter((b) => b.items.length > 0);
-    }
-
-    const byModule = new Map<
-      string,
-      { id: string; label: string; color?: string; items: DashboardExecutionQueueItem[] }
-    >();
-    for (const st of executionQueue) {
-      const modKey = st.epic?.key || '__NO_EPIC__';
-      const existing = byModule.get(modKey);
-      if (existing) {
-        existing.items.push(st);
-      } else {
-        byModule.set(modKey, {
-          id: modKey,
-          label: st.epic ? `${st.epic.key}: ${st.epic.title}` : 'Sin módulo / épica',
-          color: st.epic?.color || '#94a3b8',
-          items: [st],
-        });
-      }
-    }
-    return Array.from(byModule.values()).sort((a, b) => b.items.length - a.items.length);
-  }, [executionQueue, pendingGrouping]);
+  const groupedPending = useMemo(
+    () => groupPendingQueue(executionQueue, pendingGrouping),
+    [executionQueue, pendingGrouping],
+  );
 
   const storyClosureEntries = useMemo(
     () => groupClosuresIntoBatches(dashboard?.recent_completed_stories || []),
@@ -379,14 +389,33 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
     setInspectTab('artifacts');
   };
 
+  const invalidateReviewQueries = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['change_detail'] }),
+      queryClient.invalidateQueries({ queryKey: ['changes', projectKey] }),
+      queryClient.invalidateQueries({ queryKey: ['story'] }),
+      queryClient.invalidateQueries({ queryKey: ['stories', projectKey] }),
+      queryClient.invalidateQueries({ queryKey: ['project_dashboard', projectKey] }),
+    ]);
+  };
+
   const handleApproveInspectedArtifact = async (artifactId: string) => {
     if (!inspectedChangeDetail) return;
     await changesService.approveArtifact(
       inspectedChangeDetail.key || inspectedChangeDetail.id,
       artifactId,
     );
-    queryClient.invalidateQueries({ queryKey: ['change_detail', inspectedChangeRef] });
-    queryClient.invalidateQueries({ queryKey: ['project_dashboard', projectKey] });
+    await invalidateReviewQueries();
+  };
+
+  const handleRequestInspectedArtifactChanges = async (artifactId: string, reason: string) => {
+    if (!inspectedChangeDetail) return;
+    await changesService.requestArtifactChanges(
+      inspectedChangeDetail.key || inspectedChangeDetail.id,
+      artifactId,
+      { reason },
+    );
+    await invalidateReviewQueries();
   };
 
   const toggleGroupCollapsed = (groupId: string) => {
@@ -417,23 +446,99 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
 
   if (isLoading) {
     return (
-      <div className="p-12 text-center text-slate-400">
-        Cargando Dashboard Operativo de {projectKey}...
+      <div
+        data-container="cockpit-loading-state"
+        aria-busy="true"
+        aria-label={`Cargando Dashboard Operativo de ${projectKey}`}
+        className="flex flex-col gap-4 pb-8"
+      >
+        <div className="flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-4 py-3 shadow-sm">
+          <div className="flex items-center gap-3 min-w-0">
+            <Link
+              to="/"
+              aria-label="Volver al inicio"
+              className="p-1.5 rounded-lg hover:bg-slate-100 transition text-slate-500"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </Link>
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-100">
+                {projectKey}
+              </span>
+              <span className="text-sm text-slate-500 truncate">
+                Cargando Dashboard Operativo de {projectKey}...
+              </span>
+            </div>
+          </div>
+          <div className="h-6 w-20 rounded-full bg-slate-100 animate-pulse shrink-0" />
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {[0, 1, 2, 3].map((idx) => (
+            <Card key={idx} className="p-4 border border-slate-200 bg-white space-y-3">
+              <div className="h-3 w-24 rounded bg-slate-100 animate-pulse" />
+              <div className="h-7 w-16 rounded bg-slate-200 animate-pulse" />
+              <div className="h-3 w-36 max-w-full rounded bg-slate-100 animate-pulse" />
+            </Card>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <Card className="lg:col-span-6 p-4 border border-slate-200 bg-white space-y-3">
+            <div className="h-4 w-40 rounded bg-slate-200 animate-pulse" />
+            <div className="h-4 w-full rounded-full bg-slate-100 animate-pulse" />
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
+              {[0, 1, 2, 3, 4, 5].map((idx) => (
+                <div key={idx} className="h-3 w-20 rounded bg-slate-100 animate-pulse" />
+              ))}
+            </div>
+          </Card>
+          <Card className="lg:col-span-6 p-4 border border-slate-200 bg-white space-y-3">
+            <div className="h-4 w-40 rounded bg-slate-200 animate-pulse" />
+            <div className="h-24 w-full rounded bg-slate-100 animate-pulse" />
+          </Card>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <Card className="lg:col-span-7 p-4 border border-slate-200 bg-white h-40 animate-pulse" />
+          <Card className="lg:col-span-5 p-4 border border-slate-200 bg-white h-40 animate-pulse" />
+        </div>
       </div>
     );
   }
 
   if (isError || !dashboard) {
+    const safeErrorMessage = mapCockpitError(error, projectKey);
     return (
-      <div className="p-8 rounded-xl bg-white border border-red-200 text-center space-y-3">
-        <p className="text-sm font-medium text-red-700">
-          No se pudo cargar el Dashboard Operativo para {projectKey}.
-        </p>
-        <Link to="/">
-          <Button variant="outline" size="sm">
-            Volver al inicio
+      <div
+        data-container="cockpit-error-state"
+        role="alert"
+        className="p-8 rounded-xl bg-white border border-red-200 text-center space-y-4 shadow-sm"
+      >
+        <div className="mx-auto h-10 w-10 rounded-full bg-red-50 text-red-600 flex items-center justify-center">
+          <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+        </div>
+        <div className="space-y-1">
+          <h2 className="text-sm font-bold text-slate-900">Error al cargar el Cockpit</h2>
+          <p className="text-sm text-red-700 max-w-lg mx-auto">{safeErrorMessage}</p>
+        </div>
+        <div className="flex items-center justify-center flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            onClick={() => void refetch()}
+            className="inline-flex items-center gap-1.5"
+          >
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Reintentar</span>
           </Button>
-        </Link>
+          <Link to="/">
+            <Button variant="outline" size="sm">
+              Volver al inicio
+            </Button>
+          </Link>
+        </div>
       </div>
     );
   }
@@ -449,11 +554,17 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
     items: [],
   };
   const engineHealth = dashboard.engine_health || {
-    status: selectedNext ? 'ACTIVE' : 'IDLE',
+    status: selectedNext || activeChangesList.length > 0 ? 'ACTIVE' : 'IDLE',
     threshold_seconds: 3600,
-    active_change: null,
+    active_agents_count: activeChangesList.length,
+    active_change: activeHealth,
+    active_changes: activeChangesList,
   };
-  const activeHealth = engineHealth.active_change;
+  const activeAgentsCount =
+    typeof engineHealth.active_agents_count === 'number' &&
+    Number.isFinite(engineHealth.active_agents_count)
+      ? Math.max(0, Math.floor(engineHealth.active_agents_count))
+      : activeChangesList.length;
   const isStalled =
     Boolean(activeHealth?.is_stalled) ||
     (activeHealth?.phase === 'APPLYING' && liveElapsedSeconds >= engineHealth.threshold_seconds);
@@ -462,13 +573,49 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
     stories_done: 0,
     stories_active: dashboard.in_progress_count + dashboard.in_review_count,
     stories_planning: dashboard.backlog_count,
+    stories_pending: undefined,
     stories_blocked_dep: 0,
     stories_blocked_human: 0,
     stories_total: executionQueue.length,
     tasks_completed: 0,
     tasks_total: 0,
     unestimated_stories_count: 0,
+    phase_distribution: undefined,
   };
+
+  const storiesPendingCount =
+    typeof progressSummary.stories_pending === 'number' &&
+    Number.isFinite(progressSummary.stories_pending)
+      ? Math.max(0, Math.floor(progressSummary.stories_pending))
+      : executionQueue.filter((s) => s.execution_state === 'PENDING').length;
+
+  const phaseDistribution = buildPhaseDistribution(progressSummary);
+  const phaseTotalStories = phaseDistribution
+    ? Math.max(
+        1,
+        phaseDistribution.reduce((acc, row) => acc + row.stories_count, 0),
+      )
+    : 1;
+  const phaseTotalTasks = phaseDistribution
+    ? phaseDistribution.reduce((acc, row) => acc + row.tasks_total, 0)
+    : 0;
+
+  // Legacy 4-segment fallback when phase_distribution is absent
+  const storiesTotal = Math.max(1, progressSummary.stories_total);
+  const legacyDonePct =
+    progressUnit === 'STORIES'
+      ? (progressSummary.stories_done / storiesTotal) * 100
+      : progressSummary.tasks_total > 0
+        ? (progressSummary.tasks_completed / progressSummary.tasks_total) * 100
+        : 0;
+  const legacyActivePct =
+    progressUnit === 'STORIES' ? (progressSummary.stories_active / storiesTotal) * 100 : 0;
+  const legacyPlanningPct =
+    progressUnit === 'STORIES' ? (progressSummary.stories_planning / storiesTotal) * 100 : 0;
+  const legacyBlockedTotal =
+    progressSummary.stories_blocked_dep + progressSummary.stories_blocked_human;
+  const legacyBlockedPct =
+    progressUnit === 'STORIES' ? (legacyBlockedTotal / storiesTotal) * 100 : 0;
 
   const throughput = dashboard.throughput;
   const activeBuckets: DashboardThroughputBucket[] =
@@ -479,21 +626,8 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
     return b.stories_completed;
   };
   const maxBucketValue = Math.max(1, ...activeBuckets.map(getBucketValue));
-
-  // Progress bar segments
-  const storiesTotal = Math.max(1, progressSummary.stories_total);
-  const donePct =
-    progressUnit === 'STORIES'
-      ? (progressSummary.stories_done / storiesTotal) * 100
-      : progressSummary.tasks_total > 0
-        ? (progressSummary.tasks_completed / progressSummary.tasks_total) * 100
-        : 0;
-  const activePct =
-    progressUnit === 'STORIES' ? (progressSummary.stories_active / storiesTotal) * 100 : 0;
-  const planningPct =
-    progressUnit === 'STORIES' ? (progressSummary.stories_planning / storiesTotal) * 100 : 0;
-  const blockedTotal = progressSummary.stories_blocked_dep + progressSummary.stories_blocked_human;
-  const blockedPct = progressUnit === 'STORIES' ? (blockedTotal / storiesTotal) * 100 : 0;
+  const throughputSummary = getThroughputSummary(throughput, throughputWindow, throughputMetric);
+  const velocity7dSummary = getThroughputSummary(throughput, '7D', 'STORIES');
 
   const activeQueueCount = executionQueue.filter(
     (s) =>
@@ -508,8 +642,16 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
     (s) => s.execution_state === 'BLOCKED_DEPENDENCY',
   ).length;
 
+  const repositoryCoverage = dashboard.repository_coverage || [];
+
   const activeTrayItems =
     trayTab === 'HUMAN' ? humanItems : trayTab === 'PIPELINE' ? pipelineItems : dependencyWaits;
+
+  const focusArtifactStatus = activeHealth?.artifact_status;
+  const hasArtifactStepper = Boolean(
+    focusArtifactStatus && Object.keys(focusArtifactStatus).length > 0,
+  );
+  const focusAgentLabel = formatActiveAgentLabel(activeHealth?.agent_name);
 
   const renderReviewRow = (item: DashboardReviewItem) => {
     const badgeMeta = getReviewBadgeMeta(item);
@@ -519,19 +661,19 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
       return (
         <Link
           key={item.id}
-          to={`/questions?project=${dashboard.project_key}`}
+          to={`/questions?project=${encodeURIComponent(dashboard.project_key)}`}
           className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-red-50/40 transition"
         >
           <div className="min-w-0 space-y-0.5">
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 min-w-0">
               <Badge
                 variant="secondary"
-                className={`text-[10px] font-semibold px-1.5 py-0 ${badgeMeta.className}`}
+                className={`text-[10px] font-semibold px-1.5 py-0 shrink-0 ${badgeMeta.className}`}
               >
                 {badgeMeta.label}
               </Badge>
               {(item.change_key || item.story_key) && (
-                <span className="font-mono text-[11px] font-bold text-slate-700">
+                <span className="font-mono text-[11px] font-bold text-slate-700 truncate">
                   {item.change_key || item.story_key}
                 </span>
               )}
@@ -562,15 +704,15 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
         className="w-full text-left flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-slate-50 transition"
       >
         <div className="min-w-0 space-y-0.5">
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 min-w-0">
             <Badge
               variant="secondary"
-              className={`text-[10px] font-semibold px-1.5 py-0 ${badgeMeta.className}`}
+              className={`text-[10px] font-semibold px-1.5 py-0 shrink-0 ${badgeMeta.className}`}
             >
               {badgeMeta.label}
             </Badge>
             {item.change_key && (
-              <span className="font-mono text-[11px] font-bold text-slate-800">
+              <span className="font-mono text-[11px] font-bold text-slate-800 shrink-0">
                 {item.change_key}
               </span>
             )}
@@ -590,64 +732,117 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
     );
   };
 
+  const renderTrendIcon = (direction: 'UP' | 'DOWN' | 'FLAT') => {
+    if (direction === 'UP') return <ArrowUpRight className="w-3 h-3 shrink-0" />;
+    if (direction === 'DOWN') return <ArrowDownRight className="w-3 h-3 shrink-0" />;
+    return <Minus className="w-3 h-3 shrink-0" />;
+  };
+
   return (
-    <div data-container="cockpit-view" className="flex flex-col gap-4 pb-8">
-      {/* Clean Header */}
-      <div data-container="cockpit-header" className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-4 py-2.5 shadow-sm">
-        <div className="flex items-center space-x-3 min-w-0">
-          <Link to="/" className="p-1.5 rounded-lg hover:bg-slate-100 transition text-slate-500">
+    <div data-container="cockpit-view" className="flex flex-col gap-4 pb-8 min-w-0">
+      {/* Contextual Cockpit Header */}
+      <div
+        data-container="cockpit-header"
+        className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-4 py-2.5 shadow-sm"
+      >
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <Link
+            to="/"
+            aria-label="Volver al dashboard de proyectos"
+            className="p-1.5 rounded-lg hover:bg-slate-100 transition text-slate-500 shrink-0"
+          >
             <ArrowLeft className="w-4 h-4" />
           </Link>
-          <div className="flex items-center flex-wrap gap-2 min-w-0">
-            <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-100">
-              {dashboard.project_key}
-            </span>
-            <h1 className="text-base font-bold text-slate-900 truncate">
-              {dashboard.project_name}
-            </h1>
-            <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-medium border border-emerald-200">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span>Auto-sync 4s</span>
-            </span>
+          <div className="flex flex-col gap-0.5 min-w-0">
+            <div className="flex items-center flex-wrap gap-2 min-w-0">
+              <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-100 shrink-0">
+                {dashboard.project_key}
+              </span>
+              <h1 className="text-base font-bold text-slate-900 truncate">
+                {dashboard.project_name}
+              </h1>
+              <span
+                data-container="cockpit-sse-status"
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border shrink-0 ${realtimeBadge.className}`}
+              >
+                <span className={`w-1.5 h-1.5 rounded-full ${realtimeBadge.dotClass}`} />
+                <span>{realtimeBadge.label}</span>
+              </span>
+            </div>
+            {(projectQuery.data?.workspace_path || projectQuery.data?.openspec_version) && (
+              <div className="flex items-center flex-wrap gap-2 text-[11px] font-mono text-slate-500 min-w-0">
+                {projectQuery.data?.workspace_path && (
+                  <span
+                    className="truncate max-w-[260px] sm:max-w-md"
+                    title={projectQuery.data.workspace_path}
+                  >
+                    {projectQuery.data.workspace_path}
+                  </span>
+                )}
+                {projectQuery.data?.openspec_version && (
+                  <span className="px-1.5 py-0 rounded bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+                    OpenSpec v{projectQuery.data.openspec_version}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center flex-wrap gap-2">
-          <Link to={`/projects/${projectKey}/kanban`}>
-            <Button variant="outline" size="sm" className="flex items-center space-x-1.5 text-xs h-8">
-              <Kanban className="w-3.5 h-3.5" />
+        <div className="flex items-center flex-wrap gap-1.5 sm:gap-2">
+          <Link to={`/projects/${encodedProjectKey}/kanban`}>
+            <Button variant="outline" size="sm" className="flex items-center gap-1.5 text-xs h-8 whitespace-nowrap">
+              <Kanban className="w-3.5 h-3.5 shrink-0" />
               <span>Tablero Kanban</span>
             </Button>
           </Link>
-          <Link to={`/projects/${projectKey}/changes`}>
-            <Button variant="outline" size="sm" className="flex items-center space-x-1.5 text-xs h-8">
-              <Layers className="w-3.5 h-3.5" />
+          <Link to={`/projects/${encodedProjectKey}/changes`}>
+            <Button variant="outline" size="sm" className="flex items-center gap-1.5 text-xs h-8 whitespace-nowrap">
+              <Layers className="w-3.5 h-3.5 shrink-0" />
               <span>Changes & Repos</span>
             </Button>
           </Link>
-          <Link to={`/projects/${projectKey}/settings`}>
-            <Button variant="outline" size="sm" className="flex items-center space-x-1.5 text-xs h-8">
-              <Settings className="w-3.5 h-3.5" />
+          <Link to={`/projects/${encodedProjectKey}/repositories`}>
+            <Button variant="outline" size="sm" className="flex items-center gap-1.5 text-xs h-8 whitespace-nowrap">
+              <GitBranch className="w-3.5 h-3.5 shrink-0" />
+              <span>Repositorios</span>
+            </Button>
+          </Link>
+          <Link to={`/projects/${encodedProjectKey}/constitution`}>
+            <Button variant="outline" size="sm" className="flex items-center gap-1.5 text-xs h-8 whitespace-nowrap">
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <span>Constitución</span>
+            </Button>
+          </Link>
+          <Link to={`/projects/${encodedProjectKey}/notifications`}>
+            <Button variant="outline" size="sm" className="flex items-center gap-1.5 text-xs h-8 whitespace-nowrap">
+              <Bell className="w-3.5 h-3.5 shrink-0" />
+              <span>Notificaciones</span>
+            </Button>
+          </Link>
+          <Link to={`/projects/${encodedProjectKey}/settings`}>
+            <Button variant="outline" size="sm" className="flex items-center gap-1.5 text-xs h-8 whitespace-nowrap">
+              <Settings className="w-3.5 h-3.5 shrink-0" />
               <span>Configuración</span>
             </Button>
           </Link>
         </div>
       </div>
 
-      {/* ZONA 1: Franja Superior — Semáforo de Estado y Bloqueos Reales (4 KPIs) */}
-      <div data-container="cockpit-kpis" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+      {/* ZONA 1: KPIs (2x2 móvil / 4 cols desktop) */}
+      <div data-container="cockpit-kpis" className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {/* KPI 1: Atención Humana */}
         <Card
           data-container="cockpit-kpi-human-attention"
-          className={`p-4 border shadow-sm transition ${
+          className={`p-3.5 sm:p-4 border shadow-sm transition min-w-0 ${
             humanAttention.total === 0
               ? 'bg-emerald-50/70 border-emerald-200'
               : 'bg-red-50/70 border-red-200'
           }`}
         >
           <div className="flex items-start justify-between gap-2">
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+            <div className="min-w-0">
+              <div className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-600 truncate">
                 Atención Humana
               </div>
               <div
@@ -659,26 +854,26 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
               </div>
             </div>
             {humanAttention.total === 0 ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
+              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap shrink-0">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 Pipeline autónomo
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-800 border border-red-200">
+              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-800 border border-red-200 whitespace-nowrap shrink-0">
                 <ShieldAlert className="w-3.5 h-3.5" />
                 Requiere acción
               </span>
             )}
           </div>
-          <div className="mt-2 flex items-center justify-between text-[11px] text-slate-600">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-600">
             <span>
               {humanAttention.open_questions_count} preg. · {humanAttention.pending_approvals_count}{' '}
               aprob. · {humanAttention.stalled_changes_count} estanc.
             </span>
             {humanAttention.open_questions_count > 0 ? (
               <Link
-                to={`/questions?project=${dashboard.project_key}`}
-                className="font-semibold text-red-700 hover:underline inline-flex items-center gap-0.5"
+                to={`/questions?project=${encodeURIComponent(dashboard.project_key)}`}
+                className="font-semibold text-red-700 hover:underline inline-flex items-center gap-0.5 whitespace-nowrap"
               >
                 Preguntas <ArrowRight className="w-3 h-3" />
               </Link>
@@ -689,18 +884,22 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                   setTrayExpanded(true);
                   setTrayTab('HUMAN');
                 }}
-                className="font-semibold text-red-700 hover:underline"
+                className="font-semibold text-red-700 hover:underline whitespace-nowrap"
               >
                 Ver bandeja
               </button>
-            ) : null}
+            ) : (
+              <span className="sm:hidden text-[10px] font-semibold text-emerald-700">
+                Pipeline autónomo
+              </span>
+            )}
           </div>
         </Card>
 
-        {/* KPI 2: Estado del Motor */}
+        {/* KPI 2: Estado del Motor / Multi-Agente */}
         <Card
           data-container="cockpit-kpi-engine-health"
-          className={`p-4 border shadow-sm ${
+          className={`p-3.5 sm:p-4 border shadow-sm min-w-0 ${
             isStalled
               ? 'bg-amber-50/70 border-amber-300'
               : engineHealth.status === 'ACTIVE'
@@ -709,13 +908,13 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
           }`}
         >
           <div className="flex items-start justify-between gap-2">
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <div className="min-w-0">
+              <div className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-500 truncate">
                 Estado del Motor
               </div>
-              <div className="flex items-center gap-2 mt-1">
+              <div className="flex flex-wrap items-center gap-1.5 mt-1">
                 <span
-                  className={`text-xl font-bold ${
+                  className={`text-lg sm:text-xl font-bold ${
                     isStalled
                       ? 'text-amber-800'
                       : engineHealth.status === 'ACTIVE'
@@ -736,7 +935,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
               </div>
             </div>
             <div
-              className={`h-8 w-8 rounded-lg flex items-center justify-center ${
+              className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${
                 isStalled
                   ? 'bg-amber-100 text-amber-700'
                   : engineHealth.status === 'ACTIVE'
@@ -747,34 +946,38 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
               <Activity className="w-4 h-4" />
             </div>
           </div>
-          <div className="mt-2 flex items-center justify-between text-[11px] text-slate-600">
-            {activeHealth ? (
-              <>
-                <span className="font-mono truncate">
-                  {activeHealth.change_key || activeHealth.change_slug}
-                </span>
-                <span
-                  className={`font-mono font-semibold flex items-center gap-1 shrink-0 ${
-                    isStalled ? 'text-amber-800' : 'text-slate-700'
-                  }`}
-                >
-                  <Clock className="w-3 h-3" />
-                  {activeHealth.phase === 'APPLYING'
-                    ? formatDuration(liveElapsedSeconds)
-                    : 'Listo p/ iniciar'}
-                </span>
-              </>
-            ) : (
-              <span className="text-slate-400">Sin change en ejecución</span>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-600">
+            {activeAgentsCount > 0 && (
+              <span className="inline-flex items-center gap-1 font-semibold text-indigo-700 whitespace-nowrap">
+                <Bot className="w-3 h-3 shrink-0" aria-hidden="true" />
+                {activeAgentsCount} {activeAgentsCount === 1 ? 'agente activo' : 'agentes activos'}
+              </span>
             )}
+            {activeHealth ? (
+              <span
+                className={`font-mono font-semibold flex items-center gap-1 shrink-0 ${
+                  isStalled ? 'text-amber-800' : 'text-slate-700'
+                }`}
+              >
+                <Clock className="w-3 h-3" />
+                {activeHealth.phase === 'APPLYING'
+                  ? formatDuration(liveElapsedSeconds)
+                  : activeHealth.change_key || activeHealth.change_slug}
+              </span>
+            ) : activeAgentsCount === 0 ? (
+              <span className="text-slate-400">Sin change en ejecución</span>
+            ) : null}
           </div>
         </Card>
 
-        {/* KPI 3: Pendientes (Backlog) */}
-        <Card data-container="cockpit-kpi-queue" className="p-4 border border-slate-200 bg-white shadow-sm">
+        {/* KPI 3: Pendientes (Cola) */}
+        <Card
+          data-container="cockpit-kpi-queue"
+          className="p-3.5 sm:p-4 border border-slate-200 bg-white shadow-sm min-w-0"
+        >
           <div className="flex items-start justify-between gap-2">
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <div className="min-w-0">
+              <div className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-500 truncate">
                 Pendientes (Cola)
               </div>
               <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
@@ -782,192 +985,351 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                 <span className="text-xs font-medium text-slate-500">stories</span>
               </div>
             </div>
-            <div className="h-8 w-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center">
+            <div className="h-8 w-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
               <Layers className="w-4 h-4" />
             </div>
           </div>
-          <div className="mt-2 text-[11px] text-slate-600 truncate">
-            {activeQueueCount} en curso · {planningQueueCount} por planificar · {depQueueCount} por
-            dep.
+          <div className="mt-2 text-[11px] text-slate-600 leading-snug">
+            {activeQueueCount} en curso · {planningQueueCount} planning ·{' '}
+            <strong className="text-slate-800">{storiesPendingCount} pending</strong> ·{' '}
+            {depQueueCount} dep.
           </div>
         </Card>
 
-        {/* KPI 4: Velocidad (24h / 7d) */}
-        <Card data-container="cockpit-kpi-velocity" className="p-4 border border-slate-200 bg-white shadow-sm">
+        {/* KPI 4: Cerradas 7D / Velocidad 24H */}
+        <Card
+          data-container="cockpit-kpi-velocity"
+          className="p-3.5 sm:p-4 border border-slate-200 bg-white shadow-sm min-w-0"
+        >
           <div className="flex items-start justify-between gap-2">
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Velocidad (24h)
+            <div className="min-w-0">
+              <div className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-500 truncate">
+                Cerradas 7D
               </div>
-              <div className="flex items-baseline gap-2 mt-1">
+              <div className="flex items-baseline gap-1.5 mt-1">
                 <span className="text-2xl font-bold text-slate-900 tabular-nums">
-                  {throughput?.tasks_completed_24h ?? 0}
+                  {velocity7dSummary.total}
                 </span>
-                <span className="text-xs font-medium text-slate-500">tareas / 24h</span>
+                <span className="text-xs font-medium text-slate-500">stories</span>
               </div>
             </div>
             {throughput && (
               <span
-                className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                  throughput.trend_direction === 'UP'
-                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                    : throughput.trend_direction === 'DOWN'
-                      ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                      : 'bg-slate-100 text-slate-600'
-                }`}
+                className={`inline-flex items-center gap-0.5 px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold whitespace-nowrap shrink-0 ${getTrendBadgeClass(
+                  velocity7dSummary.trendDirection,
+                )}`}
               >
-                {throughput.trend_direction === 'UP' && <ArrowUpRight className="w-3 h-3" />}
-                {throughput.trend_direction === 'DOWN' && <ArrowDownRight className="w-3 h-3" />}
-                {throughput.trend_direction === 'FLAT' && <Minus className="w-3 h-3" />}
-                {throughput.trend_pct > 0 ? `+${throughput.trend_pct}%` : `${throughput.trend_pct}%`}
+                {renderTrendIcon(velocity7dSummary.trendDirection)}
+                {formatTrendBadge(velocity7dSummary.trendPct, velocity7dSummary.trendDirection)}
               </span>
             )}
           </div>
-          <div className="mt-2 text-[11px] text-slate-600 tabular-nums">
-            Prom: {throughput?.tasks_per_hour_24h ?? 0} t/h · {throughput?.tasks_per_day_7d ?? 0}{' '}
-            t/día (7d)
+          <div className="mt-2 text-[11px] text-slate-600 tabular-nums truncate">
+            24H: {throughput?.tasks_completed_24h ?? 0} tareas ({throughput?.tasks_per_hour_24h ?? 0}{' '}
+            t/h)
           </div>
         </Card>
       </div>
 
-      {/* ZONA 2: Bloque Central — Progreso Global + Pulso de Velocidad */}
+      {/* ZONA 2: Métricas — Progreso 6 fases + Cobertura Repo | Pulso de Velocidad */}
       <div data-container="cockpit-metrics-row" className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Panel A: Progreso del Proyecto */}
-        <Card data-container="cockpit-progress-panel" className="lg:col-span-5 p-4 border border-slate-200 bg-white shadow-sm flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">Progreso del Proyecto</h2>
-              <p className="text-[11px] text-slate-500">
-                {progressUnit === 'STORIES'
-                  ? `${progressSummary.stories_done} de ${progressSummary.stories_total} stories completadas`
-                  : `${progressSummary.tasks_completed} de ${progressSummary.tasks_total} tareas desglosadas`}
-              </p>
-            </div>
-            <div className="flex rounded-md bg-slate-100 p-0.5 text-[11px] font-medium">
-              <button
-                type="button"
-                onClick={() => setProgressUnit('STORIES')}
-                className={`px-2 py-1 rounded transition ${
-                  progressUnit === 'STORIES'
-                    ? 'bg-white text-indigo-700 shadow-sm font-semibold'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Stories
-              </button>
-              <button
-                type="button"
-                onClick={() => setProgressUnit('TASKS')}
-                className={`px-2 py-1 rounded transition ${
-                  progressUnit === 'TASKS'
-                    ? 'bg-white text-indigo-700 shadow-sm font-semibold'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Tareas
-              </button>
-            </div>
-          </div>
-
-          {/* Segmented Bar */}
-          <div className="space-y-2">
-            <div className="w-full h-4 rounded-full bg-slate-100 overflow-hidden flex border border-slate-200">
-              {donePct > 0 && (
-                <div
-                  className="bg-emerald-500 h-full transition-all"
-                  style={{ width: `${donePct}%` }}
-                  title={`Completado: ${donePct.toFixed(1)}%`}
-                />
-              )}
-              {activePct > 0 && (
-                <div
-                  className="bg-indigo-500 h-full transition-all"
-                  style={{ width: `${activePct}%` }}
-                  title={`En ejecución: ${activePct.toFixed(1)}%`}
-                />
-              )}
-              {planningPct > 0 && (
-                <div
-                  className="bg-slate-300 h-full transition-all"
-                  style={{ width: `${planningPct}%` }}
-                  title={`Por planificar: ${planningPct.toFixed(1)}%`}
-                />
-              )}
-              {blockedPct > 0 && (
-                <div
-                  className="bg-amber-400 h-full transition-all"
-                  style={{ width: `${blockedPct}%` }}
-                  title={`Bloqueado: ${blockedPct.toFixed(1)}%`}
-                />
-              )}
+        {/* Panel A: Progreso del Proyecto + Cobertura por Repositorio */}
+        <Card
+          data-container="cockpit-progress-panel"
+          className="lg:col-span-6 p-4 border border-slate-200 bg-white shadow-sm flex flex-col justify-between gap-4 min-w-0"
+        >
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-slate-900">Progreso del Proyecto</h2>
+                <p className="text-[11px] text-slate-500">
+                  {progressUnit === 'STORIES'
+                    ? `${progressSummary.stories_done} de ${progressSummary.stories_total} historias completadas`
+                    : `${progressSummary.tasks_completed} de ${progressSummary.tasks_total} tareas completadas`}
+                </p>
+              </div>
+              <div className="flex rounded-md bg-slate-100 p-0.5 text-[11px] font-medium shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setProgressUnit('STORIES')}
+                  className={`px-2.5 py-1 rounded transition whitespace-nowrap ${
+                    progressUnit === 'STORIES'
+                      ? 'bg-white text-indigo-700 shadow-sm font-semibold'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Historias
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProgressUnit('TASKS')}
+                  className={`px-2.5 py-1 rounded transition whitespace-nowrap ${
+                    progressUnit === 'TASKS'
+                      ? 'bg-white text-indigo-700 shadow-sm font-semibold'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Tareas
+                </button>
+              </div>
             </div>
 
-            {progressUnit === 'STORIES' ? (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] pt-1">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 shrink-0" />
-                  <span className="text-slate-600">
-                    Done: <strong className="text-slate-900">{progressSummary.stories_done}</strong>
-                  </span>
+            {phaseDistribution ? (
+              <div className="space-y-2.5">
+                <div className="w-full h-4 rounded-full bg-slate-100 overflow-hidden flex border border-slate-200">
+                  {phaseDistribution.map((row) => {
+                    const meta = getPhaseMeta(row.phase);
+                    const value =
+                      progressUnit === 'STORIES' ? row.stories_count : row.tasks_total;
+                    const denominator =
+                      progressUnit === 'STORIES' ? phaseTotalStories : Math.max(1, phaseTotalTasks);
+                    const pct = value > 0 ? (value / denominator) * 100 : 0;
+                    if (pct <= 0) return null;
+                    return (
+                      <div
+                        key={row.phase}
+                        className={`${meta.barClass} h-full transition-all`}
+                        style={{ width: `${pct}%` }}
+                        title={
+                          progressUnit === 'STORIES'
+                            ? `${meta.label}: ${row.stories_count} historias`
+                            : `${meta.label}: ${row.tasks_completed}/${row.tasks_total} tareas`
+                        }
+                      />
+                    );
+                  })}
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-sm bg-indigo-500 shrink-0" />
-                  <span className="text-slate-600">
-                    Ejecución:{' '}
-                    <strong className="text-slate-900">{progressSummary.stories_active}</strong>
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-sm bg-slate-300 shrink-0" />
-                  <span className="text-slate-600">
-                    Planning:{' '}
-                    <strong className="text-slate-900">{progressSummary.stories_planning}</strong>
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-sm bg-amber-400 shrink-0" />
-                  <span className="text-slate-600">
-                    Bloqueadas: <strong className="text-slate-900">{blockedTotal}</strong>
-                  </span>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-1.5 text-[11px] pt-0.5">
+                  {phaseDistribution.map((row) => {
+                    const meta = getPhaseMeta(row.phase);
+                    return (
+                      <div key={row.phase} className="flex items-center gap-1.5 min-w-0">
+                        <span className={`w-2.5 h-2.5 rounded-sm ${meta.dotClass} shrink-0`} />
+                        <span className="text-slate-600 truncate">
+                          {meta.label}:{' '}
+                          <strong className="text-slate-900 tabular-nums">
+                            {progressUnit === 'STORIES'
+                              ? row.stories_count
+                              : `${row.tasks_completed}/${row.tasks_total}`}
+                          </strong>
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             ) : (
-              <div className="flex items-center justify-between text-[11px] text-slate-600 pt-1">
-                <span>
-                  Avance global sobre tareas conocidas:{' '}
-                  <strong className="text-slate-900">{donePct.toFixed(1)}%</strong>
-                </span>
-                <span className="font-mono">
-                  {progressSummary.tasks_completed}/{progressSummary.tasks_total}
-                </span>
+              <div className="space-y-2">
+                <div className="w-full h-4 rounded-full bg-slate-100 overflow-hidden flex border border-slate-200">
+                  {legacyDonePct > 0 && (
+                    <div
+                      className="bg-emerald-500 h-full transition-all"
+                      style={{ width: `${legacyDonePct}%` }}
+                      title={`Completado: ${legacyDonePct.toFixed(1)}%`}
+                    />
+                  )}
+                  {legacyActivePct > 0 && (
+                    <div
+                      className="bg-indigo-500 h-full transition-all"
+                      style={{ width: `${legacyActivePct}%` }}
+                      title={`En ejecución: ${legacyActivePct.toFixed(1)}%`}
+                    />
+                  )}
+                  {legacyPlanningPct > 0 && (
+                    <div
+                      className="bg-slate-300 h-full transition-all"
+                      style={{ width: `${legacyPlanningPct}%` }}
+                      title={`Por planificar: ${legacyPlanningPct.toFixed(1)}%`}
+                    />
+                  )}
+                  {legacyBlockedPct > 0 && (
+                    <div
+                      className="bg-amber-400 h-full transition-all"
+                      style={{ width: `${legacyBlockedPct}%` }}
+                      title={`Bloqueado: ${legacyBlockedPct.toFixed(1)}%`}
+                    />
+                  )}
+                </div>
+
+                {progressUnit === 'STORIES' ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] pt-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 shrink-0" />
+                      <span className="text-slate-600">
+                        Done: <strong className="text-slate-900">{progressSummary.stories_done}</strong>
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-indigo-500 shrink-0" />
+                      <span className="text-slate-600">
+                        Ejecución:{' '}
+                        <strong className="text-slate-900">{progressSummary.stories_active}</strong>
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-slate-300 shrink-0" />
+                      <span className="text-slate-600">
+                        Planning:{' '}
+                        <strong className="text-slate-900">{progressSummary.stories_planning}</strong>
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-amber-400 shrink-0" />
+                      <span className="text-slate-600">
+                        Bloqueadas: <strong className="text-slate-900">{legacyBlockedTotal}</strong>
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between text-[11px] text-slate-600 pt-1">
+                    <span>
+                      Avance global sobre tareas conocidas:{' '}
+                      <strong className="text-slate-900">{legacyDonePct.toFixed(1)}%</strong>
+                    </span>
+                    <span className="font-mono">
+                      {progressSummary.tasks_completed}/{progressSummary.tasks_total}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {progressSummary.unestimated_stories_count > 0 && (
+              <div className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200/80 rounded-md px-2.5 py-1.5">
+                ETA parcial: <strong>{progressSummary.unestimated_stories_count}</strong> historias en
+                PLANNING aún sin tareas desglosadas.
               </div>
             )}
           </div>
 
-          {progressSummary.unestimated_stories_count > 0 && (
-            <div className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200/80 rounded-md px-2.5 py-1.5">
-              ETA parcial: <strong>{progressSummary.unestimated_stories_count}</strong> stories en
-              PLANNING aún sin tareas desglosadas.
+          {/* Sub-panel: Cobertura por Repositorio */}
+          <div
+            data-container="cockpit-repo-coverage"
+            className="border-t border-slate-100 pt-3 space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <FolderGit2 className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+                <h3 className="text-xs font-bold text-slate-800 truncate">
+                  Cobertura OpenSpec por Repositorio
+                </h3>
+              </div>
+              <Link
+                to={`/projects/${encodedProjectKey}/repositories`}
+                className="text-[11px] font-semibold text-indigo-700 hover:underline inline-flex items-center gap-0.5 whitespace-nowrap shrink-0"
+              >
+                Ver mapa <ArrowRight className="w-3 h-3" />
+              </Link>
             </div>
-          )}
+
+            {repositoryCoverage.length === 0 ? (
+              <div className="text-[11px] text-slate-400 bg-slate-50 border border-dashed border-slate-200 rounded-lg px-3 py-2">
+                Sin repositorios registrados con métricas de cobertura aún.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
+                {repositoryCoverage.map((repo) => {
+                  const hasPct =
+                    typeof repo.coverage_pct === 'number' && Number.isFinite(repo.coverage_pct);
+                  const clampedPct = hasPct
+                    ? Math.max(0, Math.min(100, Math.round(repo.coverage_pct!)))
+                    : 0;
+                  const repoLabelPct = !repo.has_openspec
+                    ? 'Sin OpenSpec'
+                    : hasPct
+                      ? `${clampedPct}%`
+                      : '—';
+
+                  return (
+                    <Link
+                      key={repo.repository_id || repo.repository_name}
+                      to={`/projects/${encodedProjectKey}/repositories/${encodeURIComponent(
+                        repo.repository_name,
+                      )}`}
+                      className="rounded-lg border border-slate-200 bg-slate-50/60 hover:bg-indigo-50/40 hover:border-indigo-200 p-2.5 transition space-y-1.5 min-w-0"
+                    >
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <span
+                          className="font-mono text-[11px] font-semibold text-slate-800 truncate"
+                          title={repo.repository_name}
+                        >
+                          {repo.repository_name}
+                        </span>
+                        <span
+                          className={`text-[10px] font-mono font-bold whitespace-nowrap shrink-0 ${
+                            !repo.has_openspec
+                              ? 'text-slate-400'
+                              : clampedPct >= 80
+                                ? 'text-emerald-700'
+                                : clampedPct >= 40
+                                  ? 'text-amber-700'
+                                  : 'text-slate-600'
+                          }`}
+                        >
+                          {repoLabelPct}
+                        </span>
+                      </div>
+
+                      <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                        {hasPct && (
+                          <div
+                            className={`h-full rounded-full transition-all ${
+                              clampedPct >= 80
+                                ? 'bg-emerald-500'
+                                : clampedPct >= 40
+                                  ? 'bg-indigo-500'
+                                  : 'bg-amber-500'
+                            }`}
+                            style={{ width: `${clampedPct}%` }}
+                          />
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-1 text-[10px] text-slate-500 font-mono">
+                        <span className="truncate">
+                          {repo.specs_count} specs · {repo.active_changes_count} act. ·{' '}
+                          {repo.archived_changes_count} arch.
+                        </span>
+                        {repo.openspec_version && (
+                          <span className="text-slate-400 shrink-0">v{repo.openspec_version}</span>
+                        )}
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </Card>
 
-        {/* Panel B: Pulso de Velocidad (Throughput) */}
-        <Card data-container="cockpit-throughput-panel" className="lg:col-span-7 p-4 border border-slate-200 bg-white shadow-sm flex flex-col justify-between gap-3">
+        {/* Panel B: Pulso de Velocidad (24H / 7D) */}
+        <Card
+          data-container="cockpit-throughput-panel"
+          className="lg:col-span-6 p-4 border border-slate-200 bg-white shadow-sm flex flex-col justify-between gap-3 min-w-0"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <BarChart3 className="w-4 h-4 text-indigo-600" />
+            <div className="flex items-center gap-2 min-w-0">
+              <BarChart3 className="w-4 h-4 text-indigo-600 shrink-0" />
               <h2 className="text-sm font-bold text-slate-900">Pulso de Velocidad</h2>
+              <span
+                className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap ${getTrendBadgeClass(
+                  throughputSummary.trendDirection,
+                )}`}
+              >
+                {renderTrendIcon(throughputSummary.trendDirection)}
+                {formatTrendBadge(throughputSummary.trendPct, throughputSummary.trendDirection)}
+              </span>
             </div>
 
-            <div className="flex items-center flex-wrap gap-2">
+            <div className="flex items-center flex-wrap gap-1.5 sm:gap-2">
               <div className="flex rounded-md bg-slate-100 p-0.5 text-[11px] font-medium">
-                {(['TASKS', 'CHANGES', 'STORIES'] as ThroughputMetric[]).map((m) => (
+                {(['TASKS', 'CHANGES', 'STORIES'] as CockpitThroughputMetric[]).map((m) => (
                   <button
                     key={m}
                     type="button"
                     onClick={() => setThroughputMetric(m)}
-                    className={`px-2 py-0.5 rounded transition ${
+                    className={`px-2 py-0.5 rounded transition whitespace-nowrap ${
                       throughputMetric === m
                         ? 'bg-white text-indigo-700 shadow-sm font-semibold'
                         : 'text-slate-600 hover:text-slate-900'
@@ -978,7 +1340,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                 ))}
               </div>
               <div className="flex rounded-md bg-slate-100 p-0.5 text-[11px] font-medium">
-                {(['24H', '7D'] as ThroughputWindow[]).map((w) => (
+                {(['24H', '7D'] as CockpitThroughputWindow[]).map((w) => (
                   <button
                     key={w}
                     type="button"
@@ -986,13 +1348,13 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                       setThroughputWindow(w);
                       setHoveredBucketIdx(null);
                     }}
-                    className={`px-2 py-0.5 rounded transition ${
+                    className={`px-2 py-0.5 rounded transition whitespace-nowrap ${
                       throughputWindow === w
                         ? 'bg-white text-slate-900 shadow-sm font-semibold'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    {w === '24H' ? '24h' : '7d'}
+                    {w}
                   </button>
                 ))}
               </div>
@@ -1000,7 +1362,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
           </div>
 
           {/* Native SVG Bar Chart */}
-          <div className="relative h-28 w-full">
+          <div className="relative h-32 w-full">
             {activeBuckets.length === 0 ? (
               <div className="h-full flex items-center justify-center text-xs text-slate-400">
                 Sin datos de velocidad aún.
@@ -1012,7 +1374,14 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                   className="w-full h-24 overflow-visible"
                   preserveAspectRatio="none"
                 >
-                  <line x1="0" y1="76" x2={activeBuckets.length * 24} y2="76" stroke="#e2e8f0" strokeWidth="1" />
+                  <line
+                    x1="0"
+                    y1="76"
+                    x2={activeBuckets.length * 24}
+                    y2="76"
+                    stroke="#e2e8f0"
+                    strokeWidth="1"
+                  />
                   {activeBuckets.map((b, idx) => {
                     const val = getBucketValue(b);
                     const barHeight = val > 0 ? Math.max(4, (val / maxBucketValue) * 68) : 2;
@@ -1082,15 +1451,32 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 border-t border-slate-100 pt-2">
-            <span>
-              Promedio: <strong>{throughput?.tasks_per_hour_24h ?? 0}</strong> tareas/h ·{' '}
-              <strong>{throughput?.changes_completed_24h ?? 0}</strong> changes/24h
-            </span>
-            <span>
+            {throughputWindow === '7D' ? (
+              <span className="tabular-nums">
+                Total 7D: <strong className="text-slate-900">{throughputSummary.total}</strong>{' '}
+                {throughputMetric === 'TASKS'
+                  ? 'tareas'
+                  : throughputMetric === 'CHANGES'
+                    ? 'changes'
+                    : 'stories'}
+                {throughputSummary.previousTotal !== null && (
+                  <>
+                    {' '}
+                    · Prev. 7D: <strong>{throughputSummary.previousTotal}</strong>
+                  </>
+                )}
+              </span>
+            ) : (
+              <span className="tabular-nums">
+                Promedio: <strong>{throughputSummary.tasksPerHour24h}</strong> tareas/h ·{' '}
+                <strong>{throughputSummary.changesCompleted24h}</strong> changes/24h
+              </span>
+            )}
+            <span className="tabular-nums">
               Ciclo medio por change:{' '}
               <strong>
-                {throughput?.avg_change_cycle_minutes != null
-                  ? `${throughput.avg_change_cycle_minutes} min`
+                {throughputSummary.avgChangeCycleMinutes != null
+                  ? `${throughputSummary.avgChangeCycleMinutes} min`
                   : '—'}
               </strong>
             </span>
@@ -1098,108 +1484,214 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
         </Card>
       </div>
 
-      {/* ZONA 3: Foco Activo (#1) + Bandeja de Bloqueos Colapsable */}
-      <div data-container="cockpit-focus-section" className="space-y-2.5">
-        {selectedNext ? (
-          <div
-            data-container="cockpit-active-focus-banner"
-            className={`rounded-xl border px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-4 ${
-              isStalled
-                ? 'border-amber-300 bg-gradient-to-r from-amber-50 via-white to-amber-50/40'
-                : 'border-indigo-200 bg-gradient-to-r from-indigo-50/90 via-white to-emerald-50/60'
-            }`}
-          >
-            <div className="flex items-center gap-3 min-w-0 flex-1">
-              <div
-                className={`h-9 w-9 rounded-lg text-white flex items-center justify-center shrink-0 shadow-sm ${
-                  isStalled ? 'bg-amber-600' : 'bg-indigo-600'
-                }`}
-              >
-                <Play className="w-4 h-4 fill-current" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center flex-wrap gap-2 text-xs">
-                  <span
-                    className={`font-bold uppercase tracking-wider text-[10px] px-2 py-0.5 rounded text-white ${
+      {/* ZONA 3: Foco Activo (#1) + Bandeja de Bloqueos (grid 12 cols desktop / apilado móvil) */}
+      <div
+        data-container="cockpit-focus-section"
+        className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start"
+      >
+        <div className="lg:col-span-7 min-w-0">
+          {selectedNext || activeHealth ? (
+            <div
+              data-container="cockpit-active-focus-banner"
+              className={`rounded-xl border p-4 shadow-sm space-y-3 ${
+                isStalled
+                  ? 'border-amber-300 bg-gradient-to-r from-amber-50 via-white to-amber-50/40'
+                  : 'border-indigo-200 bg-gradient-to-r from-indigo-50/90 via-white to-emerald-50/60'
+              }`}
+            >
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <div
+                    className={`h-9 w-9 rounded-lg text-white flex items-center justify-center shrink-0 shadow-sm ${
                       isStalled ? 'bg-amber-600' : 'bg-indigo-600'
                     }`}
                   >
-                    Foco Activo (#1)
-                  </span>
-                  <Badge
-                    variant="secondary"
-                    className={
-                      selectedNext.phase === 'APPLYING'
-                        ? 'text-[10px] bg-indigo-100 text-indigo-800 border-indigo-200'
-                        : 'text-[10px] bg-emerald-100 text-emerald-800 border-emerald-200'
+                    <Play className="w-4 h-4 fill-current" />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex items-center flex-wrap gap-1.5 text-xs">
+                      <span
+                        className={`font-bold uppercase tracking-wider text-[10px] px-2 py-0.5 rounded text-white ${
+                          isStalled ? 'bg-amber-600' : 'bg-indigo-600'
+                        }`}
+                      >
+                        Foco Activo (#1)
+                      </span>
+                      <Badge
+                        variant="secondary"
+                        className={
+                          (selectedNext?.phase || activeHealth?.phase) === 'APPLYING'
+                            ? 'text-[10px] bg-indigo-100 text-indigo-800 border-indigo-200'
+                            : 'text-[10px] bg-emerald-100 text-emerald-800 border-emerald-200'
+                        }
+                      >
+                        {selectedNext?.phase || activeHealth?.phase}
+                      </Badge>
+                      <span className="font-mono font-bold text-slate-800">
+                        {selectedNext?.change_key ||
+                          activeHealth?.change_key ||
+                          selectedNext?.change_slug ||
+                          activeHealth?.change_slug}
+                      </span>
+                      {(selectedNext?.repository_name || activeHealth?.repository_name) && (
+                        <span className="font-mono text-[11px] text-slate-500 truncate">
+                          · {selectedNext?.repository_name || activeHealth?.repository_name}
+                        </span>
+                      )}
+                      {activeHealth?.agent_name && focusAgentLabel && (
+                        <span
+                          title={activeHealth.agent_name}
+                          className="inline-flex items-center gap-1 font-mono text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200"
+                        >
+                          <Bot className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          {focusAgentLabel}
+                        </span>
+                      )}
+                      {(selectedNext?.phase || activeHealth?.phase) === 'APPLYING' && (
+                        <span
+                          className={`inline-flex items-center gap-1 font-mono text-[11px] px-2 py-0.5 rounded-full border ${
+                            isStalled
+                              ? 'bg-red-100 text-red-800 border-red-200 font-semibold'
+                              : 'bg-white text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          <Clock className="w-3 h-3" />
+                          {formatDuration(liveElapsedSeconds)}
+                          {isStalled ? ' · Estancada' : ''}
+                        </span>
+                      )}
+                    </div>
+
+                    {selectedNext ? (
+                      <p className="text-sm font-semibold text-slate-900">
+                        {selectedNext.next_task.task_code ? (
+                          <span className="font-mono text-indigo-700 mr-1.5">
+                            {selectedNext.next_task.task_code}
+                          </span>
+                        ) : null}
+                        {selectedNext.next_task.title || selectedNext.next_task.description}
+                      </p>
+                    ) : activeHealth?.story_title ? (
+                      <p className="text-sm font-semibold text-slate-900 truncate">
+                        {activeHealth.story_title}
+                      </p>
+                    ) : null}
+
+                    {/* OpenSpec artifact pipeline stepper */}
+                    {hasArtifactStepper && focusArtifactStatus && (
+                      <div
+                        aria-label="Pipeline de artefactos OpenSpec"
+                        className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-1.5 pt-0.5"
+                      >
+                        {ARTIFACT_PIPELINE_STEPS.map((step, idx) => {
+                          const rawState = String(
+                            focusArtifactStatus[step.key] ?? 'pending',
+                          ).toLowerCase();
+                          const chipClass =
+                            rawState === 'done'
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : rawState === 'skipped'
+                                ? 'bg-slate-100 text-slate-500 border-slate-200 line-through'
+                                : 'bg-white text-slate-600 border-slate-200';
+                          return (
+                            <React.Fragment key={step.key}>
+                              <span
+                                className={`inline-flex items-center justify-center sm:justify-start gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-medium ${chipClass}`}
+                              >
+                                {rawState === 'done' ? (
+                                  <CheckCircle2
+                                    className="w-3 h-3 text-emerald-600 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                ) : rawState === 'skipped' ? (
+                                  <Minus
+                                    className="w-3 h-3 text-slate-400 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                ) : (
+                                  <span
+                                    className="w-1.5 h-1.5 rounded-full bg-slate-300 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                                <span>{step.label}</span>
+                              </span>
+                              {idx < ARTIFACT_PIPELINE_STEPS.length - 1 && (
+                                <ArrowRight
+                                  className="hidden sm:inline w-3 h-3 text-slate-300 shrink-0"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </React.Fragment>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Actions */}
+                <div className="flex items-center gap-2 shrink-0">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="text-xs h-8 bg-white whitespace-nowrap"
+                    onClick={() =>
+                      openChangeDrawer(
+                        selectedNext?.change_key ||
+                          selectedNext?.change_id ||
+                          activeHealth?.change_key ||
+                          activeHealth!.change_id,
+                        'tasks',
+                      )
                     }
                   >
-                    {selectedNext.phase}
-                  </Badge>
-                  <span className="font-mono font-bold text-slate-800">
-                    {selectedNext.change_key || selectedNext.change_slug}
-                  </span>
-                  {selectedNext.repository_name && (
-                    <span className="font-mono text-[11px] text-slate-500">
-                      · {selectedNext.repository_name}
-                    </span>
-                  )}
-                  {selectedNext.story_key && (
-                    <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
-                      {selectedNext.story_key} · {selectedNext.story_priority}
-                    </span>
-                  )}
-                  {selectedNext.phase === 'APPLYING' && (
-                    <span
-                      className={`inline-flex items-center gap-1 font-mono text-[11px] px-2 py-0.5 rounded-full border ${
-                        isStalled
-                          ? 'bg-red-100 text-red-800 border-red-200 font-semibold'
-                          : 'bg-white text-slate-700 border-slate-200'
-                      }`}
+                    Ver Change
+                  </Button>
+                  {(selectedNext?.story_key || activeHealth?.story_key) && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      className="text-xs h-8 whitespace-nowrap"
+                      onClick={() =>
+                        setSelectedStoryKey(
+                          selectedNext?.story_key || activeHealth?.story_key || null,
+                        )
+                      }
                     >
-                      <Clock className="w-3 h-3" />
-                      {formatDuration(liveElapsedSeconds)}
-                      {isStalled ? ' · Estancada (>1h)' : ''}
-                    </span>
+                      Ver Story
+                    </Button>
                   )}
                 </div>
-                <p className="text-sm font-semibold text-slate-900 truncate mt-1">
-                  {selectedNext.next_task.task_code ? (
-                    <span className="font-mono text-indigo-700 mr-1.5">
-                      {selectedNext.next_task.task_code}
-                    </span>
-                  ) : null}
-                  {selectedNext.next_task.title || selectedNext.next_task.description}
-                </p>
               </div>
-            </div>
 
-            {/* Dual Progress Bars + Actions */}
-            <div className="flex items-center flex-wrap gap-4 shrink-0">
-              <div className="flex flex-col gap-1.5 min-w-[170px]">
-                <div className="space-y-0.5">
+              {/* Dual progress bars */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div className="space-y-1">
                   <div className="flex justify-between text-[10px] font-mono text-slate-600">
                     <span>Change</span>
                     <span>
-                      {selectedNext.tasks_completed}/{selectedNext.tasks_total}
+                      {selectedNext?.tasks_completed ?? activeHealth?.tasks_completed ?? 0}/
+                      {selectedNext?.tasks_total ?? activeHealth?.tasks_total ?? 0}
                     </span>
                   </div>
-                  <div className="w-44 bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                  <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
                     <div
                       className="bg-indigo-600 h-1.5 rounded-full transition-all"
                       style={{
-                        width: `${
-                          selectedNext.tasks_total > 0
-                            ? Math.round((selectedNext.tasks_completed / selectedNext.tasks_total) * 100)
-                            : 0
-                        }%`,
+                        width: `${(() => {
+                          const total = selectedNext?.tasks_total ?? activeHealth?.tasks_total ?? 0;
+                          const done =
+                            selectedNext?.tasks_completed ?? activeHealth?.tasks_completed ?? 0;
+                          return total > 0 ? Math.round((done / total) * 100) : 0;
+                        })()}%`,
                       }}
                     />
                   </div>
                 </div>
 
                 {activeHealth && activeHealth.story_tasks_total > 0 && (
-                  <div className="space-y-0.5">
+                  <div className="space-y-1">
                     <div className="flex justify-between text-[10px] font-mono text-slate-600">
                       <span>Story {activeHealth.story_key}</span>
                       <span>
@@ -1207,7 +1699,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                         {activeHealth.story_progress_pct}%)
                       </span>
                     </div>
-                    <div className="w-44 bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                    <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
                       <div
                         className="bg-emerald-500 h-1.5 rounded-full transition-all"
                         style={{ width: `${activeHealth.story_progress_pct}%` }}
@@ -1217,38 +1709,65 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                 )}
               </div>
 
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="text-xs h-8 bg-white"
-                  onClick={() =>
-                    openChangeDrawer(selectedNext.change_key || selectedNext.change_id, 'tasks')
-                  }
+              {/* Multi-agent active changes list */}
+              {activeChangesList.length > 1 && (
+                <div
+                  data-container="cockpit-active-agents-list"
+                  className="border-t border-slate-200/70 pt-2.5 space-y-1.5"
                 >
-                  Ver Change
-                </Button>
-                {selectedNext.story_key && (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    className="text-xs h-8"
-                    onClick={() => setSelectedStoryKey(selectedNext.story_key!)}
-                  >
-                    Ver Story
-                  </Button>
-                )}
-              </div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    Agentes activos en paralelo ({activeChangesList.length})
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {activeChangesList.map((ch) => {
+                      const agentLabel = formatActiveAgentLabel(ch.agent_name);
+                      return (
+                        <button
+                          key={ch.change_id}
+                          type="button"
+                          onClick={() => openChangeDrawer(ch.change_key || ch.change_id, 'tasks')}
+                          className="text-left flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white/90 hover:bg-indigo-50/50 hover:border-indigo-200 px-2.5 py-1.5 transition min-w-0"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="font-mono text-[11px] font-bold text-slate-800 truncate">
+                                {ch.change_key || ch.change_slug}
+                              </span>
+                              {agentLabel && (
+                                <span
+                                  title={ch.agent_name || undefined}
+                                  className="text-[10px] font-mono px-1 rounded bg-indigo-50 text-indigo-700 shrink-0"
+                                >
+                                  {agentLabel}
+                                </span>
+                              )}
+                            </div>
+                            {ch.repository_name && (
+                              <div className="font-mono text-[10px] text-slate-500 truncate">
+                                {ch.repository_name}
+                              </div>
+                            )}
+                          </div>
+                          <span className="font-mono text-[10px] font-semibold text-slate-600 tabular-nums shrink-0">
+                            {ch.tasks_completed}/{ch.tasks_total}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
-        ) : (
-          <div data-container="cockpit-stalled-banner" className="rounded-xl border border-amber-200 bg-amber-50/90 px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0 flex-1">
+          ) : (
+            <div
+              data-container="cockpit-stalled-banner"
+              className="rounded-xl border border-amber-200 bg-amber-50/90 p-4 shadow-sm flex items-start gap-3"
+            >
               <div className="h-9 w-9 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0">
                 <AlertTriangle className="w-4 h-4" />
               </div>
-              <div className="min-w-0">
-                <div className="flex items-center flex-wrap gap-2">
+              <div className="min-w-0 space-y-1.5">
+                <div className="flex items-center flex-wrap gap-1.5">
                   <span className="font-bold uppercase tracking-wider text-[10px] px-2 py-0.5 rounded bg-amber-600 text-white">
                     Pipeline Detenido · Sin Siguiente Tarea (#1)
                   </span>
@@ -1274,62 +1793,72 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                           {exclusions.verifying_ready_to_archive} en Verifying
                         </span>
                       )}
+                      {exclusions.planning_or_pending > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                          {exclusions.planning_or_pending} en planning/pending
+                        </span>
+                      )}
+                      {exclusions.empty_tasks > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                          {exclusions.empty_tasks} sin tareas
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>
-                <p className="text-xs font-medium text-amber-950 truncate mt-0.5">
+                <p className="text-xs font-medium text-amber-950">
                   {nextWork?.message || 'No hay tareas elegibles para implementar en este momento.'}
                 </p>
               </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
 
         {/* Bandeja de Bloqueos Colapsable */}
-        <Card data-container="cockpit-blockers-tray" className="border-slate-200 bg-white overflow-hidden shadow-sm">
-          <div className="px-4 py-2 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
+        <Card
+          data-container="cockpit-blockers-tray"
+          className="lg:col-span-5 border-slate-200 bg-white overflow-hidden shadow-sm min-w-0"
+        >
+          <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
             <button
               type="button"
               onClick={() => setTrayExpanded((prev) => !prev)}
-              className="flex items-center gap-2 text-xs font-semibold text-slate-800 hover:text-indigo-700 transition"
+              className="flex items-center gap-2 text-xs font-semibold text-slate-800 hover:text-indigo-700 transition min-w-0"
             >
               {trayExpanded ? (
-                <ChevronDown className="w-4 h-4 text-slate-500" />
+                <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
               ) : (
-                <ChevronRight className="w-4 h-4 text-slate-500" />
+                <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
               )}
               {humanAttention.total === 0 ? (
-                <span className="inline-flex items-center gap-1.5 text-emerald-700">
-                  <CheckCircle2 className="w-3.5 h-3.5" />0 bloqueos humanos
+                <span className="inline-flex items-center gap-1.5 text-emerald-700 truncate">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />0 bloqueos humanos
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 text-red-700">
-                  <ShieldAlert className="w-3.5 h-3.5" />
-                  {humanAttention.total} bloqueo(s) de atención humana
+                <span className="inline-flex items-center gap-1.5 text-red-700 truncate">
+                  <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                  {humanAttention.total} bloqueo(s) humanos
                 </span>
               )}
-              <span className="text-slate-400 font-normal">
-                · {pipelineItems.length} en pipeline · {dependencyWaits.length} por dependencia
-              </span>
             </button>
 
             {trayExpanded && (
-              <div className="flex rounded-md bg-slate-200/70 p-0.5 text-[11px] font-medium">
+              <div className="flex rounded-md bg-slate-200/70 p-0.5 text-[11px] sm:text-xs font-medium overflow-x-auto max-w-full">
                 <button
                   type="button"
                   onClick={() => setTrayTab('HUMAN')}
-                  className={`px-2 py-0.5 rounded transition ${
+                  className={`px-2 py-0.5 rounded transition whitespace-nowrap ${
                     trayTab === 'HUMAN'
                       ? 'bg-white text-red-700 shadow-sm font-semibold'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Atención Humana ({humanItems.length})
+                  Humano ({humanItems.length})
                 </button>
                 <button
                   type="button"
                   onClick={() => setTrayTab('PIPELINE')}
-                  className={`px-2 py-0.5 rounded transition ${
+                  className={`px-2 py-0.5 rounded transition whitespace-nowrap ${
                     trayTab === 'PIPELINE'
                       ? 'bg-white text-purple-700 shadow-sm font-semibold'
                       : 'text-slate-600 hover:text-slate-900'
@@ -1340,7 +1869,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                 <button
                   type="button"
                   onClick={() => setTrayTab('DEPENDENCIES')}
-                  className={`px-2 py-0.5 rounded transition ${
+                  className={`px-2 py-0.5 rounded transition whitespace-nowrap ${
                     trayTab === 'DEPENDENCIES'
                       ? 'bg-white text-orange-700 shadow-sm font-semibold'
                       : 'text-slate-600 hover:text-slate-900'
@@ -1369,20 +1898,23 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
       {/* ZONA 4: Dos Columnas Inferiores */}
       <div data-container="cockpit-columns" className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Columna Izquierda: Pendientes Agrupados */}
-        <Card data-container="cockpit-pending-queue-panel" className="lg:col-span-6 border-slate-200 bg-white flex flex-col overflow-hidden shadow-sm">
+        <Card
+          data-container="cockpit-pending-queue-panel"
+          className="lg:col-span-7 border-slate-200 bg-white flex flex-col overflow-hidden shadow-sm min-w-0"
+        >
           <div className="shrink-0 px-4 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center space-x-2">
-              <Play className="w-4 h-4 text-indigo-600" />
-              <h2 className="text-sm font-bold text-slate-900">
+            <div className="flex items-center space-x-2 min-w-0">
+              <Play className="w-4 h-4 text-indigo-600 shrink-0" />
+              <h2 className="text-sm font-bold text-slate-900 truncate">
                 Pendientes Agrupados ({executionQueue.length})
               </h2>
             </div>
 
-            <div className="flex rounded-md bg-slate-100 p-0.5 text-[11px] font-medium">
+            <div className="flex rounded-md bg-slate-100 p-0.5 text-[11px] font-medium shrink-0">
               <button
                 type="button"
                 onClick={() => setPendingGrouping('STATUS')}
-                className={`px-2.5 py-1 rounded transition ${
+                className={`px-2.5 py-1 rounded transition whitespace-nowrap ${
                   pendingGrouping === 'STATUS'
                     ? 'bg-white text-indigo-700 shadow-sm font-semibold'
                     : 'text-slate-600 hover:text-slate-900'
@@ -1393,7 +1925,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
               <button
                 type="button"
                 onClick={() => setPendingGrouping('MODULE')}
-                className={`px-2.5 py-1 rounded transition ${
+                className={`px-2.5 py-1 rounded transition whitespace-nowrap ${
                   pendingGrouping === 'MODULE'
                     ? 'bg-white text-indigo-700 shadow-sm font-semibold'
                     : 'text-slate-600 hover:text-slate-900'
@@ -1413,7 +1945,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
               groupedPending.map((group) => {
                 const isCollapsed = Boolean(collapsedGroups[group.id]);
                 return (
-                  <div key={group.id}>
+                  <div key={group.id} data-queue-group={group.id}>
                     <button
                       type="button"
                       onClick={() => toggleGroupCollapsed(group.id)}
@@ -1441,10 +1973,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                     {!isCollapsed && (
                       <div className="divide-y divide-slate-100">
                         {group.items.map((st) => {
-                          const stateMeta = EXECUTION_STATE_META[st.execution_state] || {
-                            label: st.execution_state,
-                            className: 'bg-slate-100 text-slate-700 border-slate-200',
-                          };
+                          const stateMeta = getExecutionStateMeta(st.execution_state);
                           return (
                             <button
                               key={st.id}
@@ -1455,7 +1984,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-1.5 min-w-0">
+                                <div className="flex items-center flex-wrap gap-1.5 min-w-0">
                                   <span
                                     className={`font-mono text-[11px] font-bold px-1.5 py-0.5 rounded ${
                                       st.is_next_work
@@ -1532,18 +2061,23 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
         </Card>
 
         {/* Columna Derecha: Actividad y Cierres Recientes */}
-        <Card data-container="cockpit-recent-closures-panel" className="lg:col-span-6 border-slate-200 bg-white flex flex-col overflow-hidden shadow-sm">
+        <Card
+          data-container="cockpit-recent-closures-panel"
+          className="lg:col-span-5 border-slate-200 bg-white flex flex-col overflow-hidden shadow-sm min-w-0"
+        >
           <div className="shrink-0 px-4 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center space-x-2">
-              <Sparkles className="w-4 h-4 text-emerald-600" />
-              <h2 className="text-sm font-bold text-slate-900">Actividad y Cierres Recientes</h2>
+            <div className="flex items-center space-x-2 min-w-0">
+              <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+              <h2 className="text-sm font-bold text-slate-900 truncate">
+                Actividad y Cierres Recientes
+              </h2>
             </div>
 
-            <div className="flex rounded-md bg-slate-100 p-0.5 text-[11px] font-medium">
+            <div className="flex rounded-md bg-slate-100 p-0.5 text-[11px] font-medium shrink-0">
               <button
                 type="button"
                 onClick={() => setClosuresTab('STORIES')}
-                className={`px-2.5 py-1 rounded transition ${
+                className={`px-2.5 py-1 rounded transition whitespace-nowrap ${
                   closuresTab === 'STORIES'
                     ? 'bg-white text-emerald-700 shadow-sm font-semibold'
                     : 'text-slate-600 hover:text-slate-900'
@@ -1554,7 +2088,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
               <button
                 type="button"
                 onClick={() => setClosuresTab('CHANGES')}
-                className={`px-2.5 py-1 rounded transition ${
+                className={`px-2.5 py-1 rounded transition whitespace-nowrap ${
                   closuresTab === 'CHANGES'
                     ? 'bg-white text-purple-700 shadow-sm font-semibold'
                     : 'text-slate-600 hover:text-slate-900'
@@ -1585,10 +2119,10 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                         >
                           <div className="flex items-center gap-2 min-w-0">
                             <Package className="w-4 h-4 text-emerald-600 shrink-0" />
-                            <span className="text-xs font-semibold text-slate-800">
+                            <span className="text-xs font-semibold text-slate-800 truncate">
                               Lote de {entry.items.length} cierres
                             </span>
-                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700">
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700 shrink-0">
                               {entry.totalTasks} tareas
                             </span>
                           </div>
@@ -1613,7 +2147,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                                   className="w-full text-left px-4 py-2 hover:bg-slate-50 transition flex items-center justify-between gap-2"
                                 >
                                   <div className="flex items-center gap-2 min-w-0">
-                                    <span className="font-mono text-[11px] font-bold text-emerald-700">
+                                    <span className="font-mono text-[11px] font-bold text-emerald-700 shrink-0">
                                       {st.key}
                                     </span>
                                     <span className="text-xs text-slate-800 truncate">
@@ -1692,10 +2226,10 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <Package className="w-4 h-4 text-purple-600 shrink-0" />
-                          <span className="text-xs font-semibold text-slate-800">
+                          <span className="text-xs font-semibold text-slate-800 truncate">
                             Lote de {entry.items.length} changes
                           </span>
-                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700">
+                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700 shrink-0">
                             {entry.totalTasks} tareas
                           </span>
                         </div>
@@ -1789,14 +2323,18 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
       {/* Story Detail Drawer */}
       <StoryDetailSheet
         open={!!selectedStoryKey}
-        onClose={() => setSelectedStoryKey(null)}
+        onClose={handleCloseStorySheet}
         story={(selectedStoryDetail as Story | null) || null}
+        projectKey={projectKey}
+        canReviewArtifacts={canReviewArtifacts}
+        isArchived={isArchived}
       />
 
       {/* Change Detail & Artifact Approval Drawer */}
       <Sheet
         open={!!inspectedChangeRef && !!inspectedChangeDetail}
         onClose={() => setInspectedChangeRef(null)}
+        containerName="change-inspect-sheet"
         title={
           inspectedChangeDetail
             ? `${inspectedChangeDetail.key ? inspectedChangeDetail.key + ' — ' : ''}${
@@ -1860,6 +2398,9 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
               <OpenSpecArtifactReadOnlyViewer
                 artifacts={inspectedChangeDetail.artifacts || []}
                 onApproveArtifact={handleApproveInspectedArtifact}
+                onRequestChanges={handleRequestInspectedArtifactChanges}
+                canReviewArtifacts={canReviewArtifacts}
+                isArchived={isArchived}
                 selectedPath={selectedArtifactPath}
                 onSelectPathChange={setSelectedArtifactPath}
               />

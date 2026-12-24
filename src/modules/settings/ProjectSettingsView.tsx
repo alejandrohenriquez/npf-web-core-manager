@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   AlertCircle,
@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  ExternalLink,
   GitBranch,
   Loader2,
   Lock,
@@ -38,6 +39,11 @@ import {
   WebhookRetryPolicy,
 } from '../../types';
 import { SecretRotationField } from './SecretRotationField';
+import {
+  isSafeExternalHttpUrl,
+  STITCH_PROJECT_URL_MAX_LENGTH,
+  validateStitchProjectUrl,
+} from '../projects/projectValidation';
 
 export const SETTINGS_MAX_LENGTHS = {
   github_org: 120,
@@ -79,6 +85,7 @@ export interface SecretDraftState {
 interface ProjectIdentityFormState {
   name: string;
   workspace_path: string;
+  stitch_project_url: string;
 }
 
 interface InlineFeedback {
@@ -387,6 +394,7 @@ const NAV_ITEMS = [
 
 export const ProjectSettingsView: React.FC = () => {
   const { projectKey = '' } = useParams<{ projectKey: string }>();
+  const location = useLocation();
 
   const profileQuery = useUserProfileQuery();
   const projectQuery = useQuery({
@@ -406,6 +414,7 @@ export const ProjectSettingsView: React.FC = () => {
   const [projectForm, setProjectForm] = useState<ProjectIdentityFormState>({
     name: '',
     workspace_path: '',
+    stitch_project_url: '',
   });
   const [form, setForm] = useState<SettingsFormState>({
     github_org: '',
@@ -441,6 +450,7 @@ export const ProjectSettingsView: React.FC = () => {
       setProjectForm({
         name: project.name ?? '',
         workspace_path: project.workspace_path ?? '',
+        stitch_project_url: project.stitch_project_url ?? '',
       });
       initializedProjectKeyRef.current = projectKey;
     }
@@ -457,6 +467,19 @@ export const ProjectSettingsView: React.FC = () => {
       initializedSettingsKeyRef.current = projectKey;
     }
   }, [settings, projectKey]);
+
+  useEffect(() => {
+    if (projectQuery.isLoading || settingsQuery.isLoading || !project || !settings) {
+      return;
+    }
+    const rawHash = location.hash?.replace(/^#/, '').trim();
+    if (!rawHash) return;
+    setActiveAnchor(rawHash);
+    const target = document.getElementById(rawHash);
+    if (target && typeof target.scrollIntoView === 'function') {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [location.hash, projectQuery.isLoading, settingsQuery.isLoading, project, settings]);
 
   const canEditSettings = useMemo(() => {
     if (profileQuery.isLoading || profileQuery.isError || !profileQuery.data || !projectKey) {
@@ -528,7 +551,12 @@ export const ProjectSettingsView: React.FC = () => {
 
     const trimmedName = projectForm.name.trim();
     const trimmedWorkspace = projectForm.workspace_path.trim();
-    const projectPayload: Partial<{ name: string; workspace_path: string | null }> = {};
+    const stitchValidation = validateStitchProjectUrl(projectForm.stitch_project_url);
+    const projectPayload: Partial<{
+      name: string;
+      workspace_path: string | null;
+      stitch_project_url: string | null;
+    }> = {};
 
     if (!trimmedName) {
       nextErrors.name = 'El nombre del proyecto no puede estar vacío.';
@@ -539,6 +567,13 @@ export const ProjectSettingsView: React.FC = () => {
     const currentWorkspace = project.workspace_path ?? '';
     if (trimmedWorkspace !== currentWorkspace) {
       projectPayload.workspace_path = trimmedWorkspace || null;
+    }
+
+    const currentStitchUrl = project.stitch_project_url ?? null;
+    if (stitchValidation.error) {
+      nextErrors.stitch_project_url = stitchValidation.error;
+    } else if (stitchValidation.value !== currentStitchUrl) {
+      projectPayload.stitch_project_url = stitchValidation.value;
     }
 
     const { payload: settingsPayload, errors: settingsErrors, hasChanges: hasSettingsChanges } =
@@ -572,6 +607,7 @@ export const ProjectSettingsView: React.FC = () => {
         setProjectForm({
           name: updatedProject.name ?? '',
           workspace_path: updatedProject.workspace_path ?? '',
+          stitch_project_url: updatedProject.stitch_project_url ?? '',
         });
       }
 
@@ -874,6 +910,52 @@ export const ProjectSettingsView: React.FC = () => {
                       setProjectForm((prev) => ({ ...prev, workspace_path: e.target.value }))
                     }
                   />
+                </div>
+
+                <div className="sm:col-span-2 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      htmlFor="proj-stitch"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      URL de proyecto Stitch{' '}
+                      <span className="text-slate-400 font-normal">(opcional)</span>
+                    </label>
+                    {isSafeExternalHttpUrl(projectForm.stitch_project_url) && (
+                      <a
+                        href={projectForm.stitch_project_url.trim()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:underline"
+                      >
+                        <span>Abrir en Stitch</span>
+                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
+                  <Input
+                    id="proj-stitch"
+                    name="stitch_project_url"
+                    type="url"
+                    maxLength={STITCH_PROJECT_URL_MAX_LENGTH}
+                    value={projectForm.stitch_project_url}
+                    disabled={controlsDisabled}
+                    placeholder="https://stitch.withgoogle.com/projects/..."
+                    className="font-mono text-xs"
+                    onChange={(e) => {
+                      clearFieldError('stitch_project_url');
+                      setProjectForm((prev) => ({ ...prev, stitch_project_url: e.target.value }));
+                    }}
+                  />
+                  {fieldErrors.stitch_project_url ? (
+                    <p role="alert" className="text-xs text-red-700 font-medium">
+                      {fieldErrors.stitch_project_url}
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-slate-500">
+                      URL http:// o https:// del proyecto canónico en Google Stitch (máx. 500 caracteres, sin espacios ni credenciales).
+                    </p>
+                  )}
                 </div>
               </div>
             </Card>

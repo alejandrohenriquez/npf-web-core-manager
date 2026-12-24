@@ -1,12 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { projectsService } from '../services/projectsService';
+import { useRealtimeRefetchInterval } from '../modules/realtime/RealtimeEventsContext';
 
 export function useRepositoryGraphQuery(projectKey?: string) {
+  const refetchInterval = useRealtimeRefetchInterval(8000);
   return useQuery({
     queryKey: ['repository_graph', projectKey],
     queryFn: () => projectsService.getRepositoryGraph(projectKey!),
     enabled: !!projectKey,
-    refetchInterval: 8000,
+    refetchInterval,
   });
 }
 

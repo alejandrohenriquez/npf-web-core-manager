@@ -1,21 +1,141 @@
 import { request } from './apiClient';
 import {
+  ConstitutionAmendmentCreateRequest,
+  ConstitutionAmendmentResponse,
+  ConstitutionTemplateResponse,
+  GetProjectConstitutionParams,
+  GitHubProjectSyncResponse,
+  GitHubRepositorySyncResult,
+  GitHubSyncRequest,
+  ListProjectsParams,
+  ListRepositoriesParams,
+  PaginatedResponse,
   Project,
+  ProjectBootstrapRequest,
+  ProjectBootstrapResponse,
   ProjectConstitutionResponse,
   ProjectDashboardResponse,
   ProjectRepository,
   ProjectSettingsResponse,
   ProjectSettingsUpdate,
+  ProjectsSummaryResponse,
+  RepositoryDetailResponse,
+  RepositoryMapSummaryResponse,
   TelegramTestResponse,
   Epic,
   RepositoryGraphResponse,
   RepositoryServiceAlias,
 } from '../types';
 
+function buildProjectsQueryString(params?: ListProjectsParams): string {
+  if (!params) return '';
+  const search = new URLSearchParams();
+  if (typeof params.limit === 'number') {
+    search.set('limit', String(params.limit));
+  }
+  if (typeof params.offset === 'number') {
+    search.set('offset', String(params.offset));
+  }
+  if (params.q && params.q.trim() !== '') {
+    search.set('q', params.q.trim());
+  }
+  if (params.status) {
+    search.set('status', params.status);
+  }
+  if (typeof params.openspec_outdated === 'boolean') {
+    search.set('openspec_outdated', String(params.openspec_outdated));
+  }
+  const qs = search.toString();
+  return qs ? `?${qs}` : '';
+}
+
+function buildRepositoriesQueryString(params?: ListRepositoriesParams): string {
+  if (!params) return '';
+  const search = new URLSearchParams();
+  if (params.q && params.q.trim() !== '') {
+    search.set('q', params.q.trim());
+  }
+  if (params.github_status && params.github_status !== 'ALL') {
+    search.set('github_status', params.github_status);
+  }
+  const qs = search.toString();
+  return qs ? `?${qs}` : '';
+}
+
+function buildConstitutionQueryString(
+  paramsOrSection?: string | GetProjectConstitutionParams,
+): string {
+  if (!paramsOrSection) return '';
+  const params: GetProjectConstitutionParams =
+    typeof paramsOrSection === 'string' ? { section: paramsOrSection } : paramsOrSection;
+  const search = new URLSearchParams();
+  if (params.section && params.section.trim() !== '') {
+    search.set('section', params.section.trim());
+  }
+  if (params.category && params.category !== 'ALL') {
+    search.set('category', params.category);
+  }
+  if (params.q && params.q.trim() !== '') {
+    search.set('q', params.q.trim());
+  }
+  const qs = search.toString();
+  return qs ? `?${qs}` : '';
+}
+
+function buildConstitutionAmendmentPayload(
+  payload: ConstitutionAmendmentCreateRequest,
+): ConstitutionAmendmentCreateRequest {
+  const body: ConstitutionAmendmentCreateRequest = {
+    title: payload.title.trim(),
+    rationale: payload.rationale.trim(),
+    proposed_change: payload.proposed_change.trim(),
+  };
+  const slug = payload.change_slug?.trim();
+  if (slug) {
+    body.change_slug = slug;
+  }
+  const targetSection = payload.target_section?.trim();
+  if (targetSection) {
+    body.target_section = targetSection;
+  }
+  if (payload.target_principles && payload.target_principles.length > 0) {
+    const cleaned = payload.target_principles.map((p) => p.trim()).filter(Boolean);
+    if (cleaned.length > 0) {
+      body.target_principles = cleaned;
+    }
+  }
+  const storyRef = payload.story_ref?.trim();
+  if (storyRef) {
+    body.story_ref = storyRef;
+  }
+  return body;
+}
+
 export const projectsService = {
   getProjects: async () => {
     const res = await request<{ items?: Project[]; data?: Project[] }>('projects');
     return res.items || res.data || [];
+  },
+
+  getProjectsPage: async (params?: ListProjectsParams): Promise<PaginatedResponse<Project>> => {
+    const res = await request<Partial<PaginatedResponse<Project>> & { data?: Project[] }>(
+      `projects${buildProjectsQueryString(params)}`,
+    );
+    const items = Array.isArray(res.items)
+      ? res.items
+      : Array.isArray(res.data)
+        ? res.data
+        : [];
+    return {
+      items,
+      total: typeof res.total === 'number' ? res.total : items.length,
+      limit: typeof res.limit === 'number' ? res.limit : (params?.limit ?? 50),
+      offset: typeof res.offset === 'number' ? res.offset : (params?.offset ?? 0),
+    };
+  },
+
+  getProjectsSummary: async (): Promise<ProjectsSummaryResponse> => {
+    return request<ProjectsSummaryResponse>('projects/summary');
   },
 
   getProject: async (projectRef: string) => {
@@ -24,11 +144,30 @@ export const projectsService = {
 
   getProjectDashboard: async (projectRef: string, recentLimit = 10) => {
     return request<ProjectDashboardResponse>(
-      `projects/${projectRef}/dashboard?recent_limit=${recentLimit}`,
+      `projects/${encodeURIComponent(projectRef)}/dashboard?recent_limit=${recentLimit}`,
     );
   },
 
-  createProject: async (payload: { key: string; name: string; description?: string; workspace_path?: string }) => {
+  getConstitutionTemplates: async (): Promise<ConstitutionTemplateResponse[]> => {
+    return request<ConstitutionTemplateResponse[]>('constitution-templates');
+  },
+
+  bootstrapProject: async (
+    payload: ProjectBootstrapRequest,
+  ): Promise<ProjectBootstrapResponse> => {
+    return request<ProjectBootstrapResponse>('projects/bootstrap', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  createProject: async (payload: {
+    key: string;
+    name: string;
+    description?: string;
+    workspace_path?: string;
+    stitch_project_url?: string | null;
+  }) => {
     return request<Project>('projects', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -37,7 +176,10 @@ export const projectsService = {
 
   updateProject: async (
     projectRef: string,
-    payload: Partial<Omit<Project, 'workspace_path'>> & { workspace_path?: string | null },
+    payload: Partial<Omit<Project, 'workspace_path' | 'stitch_project_url'>> & {
+      workspace_path?: string | null;
+      stitch_project_url?: string | null;
+    },
   ) => {
     return request<Project>(`projects/${projectRef}`, {
       method: 'PATCH',
@@ -70,13 +212,80 @@ export const projectsService = {
     );
   },
 
-  getRepositories: async (projectRef: string) => {
-    return request<ProjectRepository[]>(`projects/${projectRef}/repositories`);
+  getRepositories: async (projectRef: string, params?: ListRepositoriesParams) => {
+    const encodedProject = encodeURIComponent(projectRef);
+    return request<ProjectRepository[]>(
+      `projects/${encodedProject}/repositories${buildRepositoriesQueryString(params)}`,
+    );
   },
 
-  getProjectConstitution: async (projectRef: string, section?: string) => {
-    const query = section ? `?section=${encodeURIComponent(section)}` : '';
-    return request<ProjectConstitutionResponse>(`projects/${projectRef}/constitution${query}`);
+  getRepositoryMapSummary: async (projectRef: string): Promise<RepositoryMapSummaryResponse> => {
+    const encodedProject = encodeURIComponent(projectRef);
+    return request<RepositoryMapSummaryResponse>(
+      `projects/${encodedProject}/repositories/summary`,
+    );
+  },
+
+  getRepositoryDetail: async (
+    projectRef: string,
+    repoRef: string,
+  ): Promise<RepositoryDetailResponse> => {
+    const encodedProject = encodeURIComponent(projectRef);
+    const encodedRepo = encodeURIComponent(repoRef);
+    return request<RepositoryDetailResponse>(
+      `projects/${encodedProject}/repositories/${encodedRepo}`,
+    );
+  },
+
+  syncProjectGitHub: async (
+    projectRef: string,
+    payload: GitHubSyncRequest = { include_packages: true },
+  ): Promise<GitHubProjectSyncResponse> => {
+    const encodedProject = encodeURIComponent(projectRef);
+    return request<GitHubProjectSyncResponse>(`projects/${encodedProject}/github/sync`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  syncRepositoryGitHub: async (
+    projectRef: string,
+    repoRef: string,
+    payload: GitHubSyncRequest = { include_packages: true },
+  ): Promise<GitHubRepositorySyncResult> => {
+    const encodedProject = encodeURIComponent(projectRef);
+    const encodedRepo = encodeURIComponent(repoRef);
+    return request<GitHubRepositorySyncResult>(
+      `projects/${encodedProject}/repositories/${encodedRepo}/github/sync`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  getProjectConstitution: async (
+    projectRef: string,
+    paramsOrSection?: string | GetProjectConstitutionParams,
+  ) => {
+    const encodedProject = encodeURIComponent(projectRef);
+    return request<ProjectConstitutionResponse>(
+      `projects/${encodedProject}/constitution${buildConstitutionQueryString(paramsOrSection)}`,
+    );
+  },
+
+  createConstitutionAmendment: async (
+    projectRef: string,
+    payload: ConstitutionAmendmentCreateRequest,
+  ): Promise<ConstitutionAmendmentResponse> => {
+    const encodedProject = encodeURIComponent(projectRef);
+    return request<ConstitutionAmendmentResponse>(
+      `projects/${encodedProject}/constitution/amendments`,
+      {
+        method: 'POST',
+        body: JSON.stringify(buildConstitutionAmendmentPayload(payload)),
+      },
+    );
   },
 
   setConstitutionRepository: async (projectRef: string, repositoryRef: string | null) => {

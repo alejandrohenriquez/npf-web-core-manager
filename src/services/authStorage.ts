@@ -96,6 +96,9 @@ function pickAuthUserSummary(
   if (typeof merged.confirm_on_design_approval === 'boolean') {
     summary.confirm_on_design_approval = merged.confirm_on_design_approval;
   }
+  if (typeof merged.must_change_password === 'boolean') {
+    summary.must_change_password = merged.must_change_password;
+  }
   return summary;
 }
 

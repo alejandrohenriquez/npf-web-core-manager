@@ -8,87 +8,151 @@
    version="1.1"
    id="svg1"
    xml:space="preserve"
-   inkscape:version="1.4.4 (dcaf3e7, 2026-05-05)"
-   sodipodi:docname="favicon.svg"
-   inkscape:export-filename="favicon.png"
-   inkscape:export-xdpi="96"
-   inkscape:export-ydpi="96"
-   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
-   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns:xlink="http://www.w3.org/1999/xlink"
    xmlns="http://www.w3.org/2000/svg"
-   xmlns:svg="http://www.w3.org/2000/svg"><sodipodi:namedview
-     id="namedview1"
-     pagecolor="#ffffff"
-     bordercolor="#000000"
-     borderopacity="0.25"
-     inkscape:showpageshadow="2"
-     inkscape:pageopacity="0.0"
-     inkscape:pagecheckerboard="0"
-     inkscape:deskcolor="#d1d1d1"
-     inkscape:document-units="px"
-     inkscape:zoom="1"
-     inkscape:cx="456"
-     inkscape:cy="399.5"
-     inkscape:window-width="1920"
-     inkscape:window-height="1009"
-     inkscape:window-x="-8"
-     inkscape:window-y="-8"
-     inkscape:window-maximized="1"
-     inkscape:current-layer="layer1" /><defs
-     id="defs1"><inkscape:perspective
-       sodipodi:type="inkscape:persp3d"
-       inkscape:vp_x="115.2584 : 212.86649 : 1"
-       inkscape:vp_y="0 : 1000 : 0"
-       inkscape:vp_z="627.2584 : 212.86649 : 1"
-       inkscape:persp3d-origin="371.2584 : 127.53316 : 1"
-       id="perspective6" /><mask
-       maskUnits="userSpaceOnUse"
-       id="mask19"><rect
-         style="fill:#ffffff;fill-opacity:1;stroke-width:684.183;stroke-linecap:round;stroke-linejoin:round"
-         id="rect19"
-         width="186.36644"
-         height="347.65662"
-         x="314.49234"
-         y="89.794785" /></mask></defs><g
-     inkscape:label="Capa 1"
-     inkscape:groupmode="layer"
-     id="layer1"
-     transform="translate(-108.97551,108.23096)"><g
-       inkscape:groupmode="layer"
-       id="layer2"
-       inkscape:label="letter"
-       transform="translate(88.832512,-162.32064)"><text
-         xml:space="preserve"
-         style="font-style:normal;font-variant:normal;font-weight:800;font-stretch:normal;font-size:400px;font-family:Montserrat;-inkscape-font-specification:'Montserrat, Ultra-Bold';font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-variant-east-asian:normal;writing-mode:lr-tb;direction:ltr;fill:#161650;fill-opacity:1;stroke-width:32;stroke-linecap:square;stroke-linejoin:round;stroke:none;stroke-opacity:1"
-         x="216.35037"
-         y="395.96591"
-         id="text5"
-         inkscape:label="P"
-         clip-path="none"
-         mask="url(#mask19)"><tspan
-           sodipodi:role="line"
-           id="tspan5"
-           x="216.35037"
-           y="395.96591"
-           style="font-style:normal;font-variant:normal;font-weight:800;font-stretch:normal;font-size:400px;font-family:Montserrat;-inkscape-font-specification:'Montserrat, Ultra-Bold';font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-variant-east-asian:normal;fill:#161650;fill-opacity:1;stroke:none;stroke-opacity:1;stroke-linecap:square">P</tspan></text><text
-         xml:space="preserve"
-         style="font-style:normal;font-variant:normal;font-weight:800;font-stretch:normal;font-size:400px;font-family:Montserrat;-inkscape-font-specification:'Montserrat, Ultra-Bold';font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-variant-east-asian:normal;writing-mode:lr-tb;direction:ltr;fill:#161650;stroke-width:32;stroke-linecap:round;stroke-linejoin:round"
-         x="27.53566"
-         y="396.00015"
-         id="text4"
-         inkscape:label="N"><tspan
-           sodipodi:role="line"
-           id="tspan4"
-           x="27.53566"
-           y="396.00015"
-           style="font-style:normal;font-variant:normal;font-weight:800;font-stretch:normal;font-size:400px;font-family:Montserrat;-inkscape-font-specification:'Montserrat, Ultra-Bold';font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-variant-east-asian:normal;fill:#161650">N</tspan></text></g><text
-       xml:space="preserve"
-       style="font-style:normal;font-variant:normal;font-weight:800;font-stretch:normal;font-size:109.333px;font-family:Montserrat;-inkscape-font-specification:'Montserrat, Ultra-Bold';font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-variant-east-asian:normal;writing-mode:lr-tb;direction:ltr;fill:none;stroke:#000055;stroke-width:5;stroke-linecap:round;stroke-dasharray:none"
-       x="139.80402"
-       y="317.73981"
-       id="text1"
-       inkscape:label="factory"><tspan
-         sodipodi:role="line"
-         id="tspan1"
-         x="139.80402"
-         y="317.73981">Factory</tspan></text></g></svg>
+   xmlns:svg="http://www.w3.org/2000/svg">
+  
+  <defs
+   id="defs1">
+    <clipPath
+   clipPathUnits="userSpaceOnUse"
+   id="clipBase">
+      <rect
+   id="clipBaseRect"
+   x="0"
+   y="0"
+   width="512"
+   height="512"
+   rx="100"
+   ry="100" />
+    </clipPath>
+    <pattern
+   patternUnits="userSpaceOnUse"
+   width="112"
+   height="112"
+   id="Grid1"
+   x="0"
+   y="0"
+   style="fill:#6699cc">
+      <g
+   id="g63950-5">
+        <rect
+   style="fill-opacity:1;stroke:none"
+   id="rect62492-2"
+   width="4"
+   height="112"
+   x="54"
+   y="0" />
+        <rect
+   style="fill-opacity:1;stroke:none"
+   id="rect63583-4"
+   width="112"
+   height="4"
+   x="0"
+   y="54" />
+      </g>
+    </pattern>
+    <pattern
+   xlink:href="#Grid1"
+   id="pattern11"
+   patternTransform="translate(32,32)"
+   x="0"
+   y="0" />
+  </defs>
+  <g
+   id="layer1"
+   style="display:inline">
+    <rect
+   id="rect1"
+   x="0"
+   y="0"
+   width="512"
+   height="512"
+   rx="100"
+   ry="100"
+   style="display:inline;fill:#034f96;fill-opacity:1;stroke:none" />
+    <rect
+   id="rect1-1"
+   x="0"
+   y="0"
+   width="512"
+   height="512"
+   rx="100"
+   ry="100"
+   clip-path="url(#clipBase)"
+   style="display:inline;opacity:0.4;fill:url(#pattern11);stroke:none" />
+    <rect
+   id="rect1-1-6"
+   x="20"
+   y="20"
+   width="472"
+   height="472"
+   rx="80"
+   ry="80"
+   style="display:inline;fill:none;stroke:#ffffff;stroke-width:12;stroke-linecap:round;stroke-linejoin:round;stroke-opacity:1" />
+  </g>
+  <g
+   id="layer2"
+   style="display:inline">
+    <g
+   id="tower-01">
+      <path
+   id="tower-01-roof"
+   d="M 94.00,246.47 A 4,4 0 0,1 96.21,242.89 L 188.21,196.89 A 4,4 0 0,1 194.00,200.47 L 194.00,222.83 A 4,4 0 0,1 191.79,226.41 L 99.79,272.41 A 4,4 0 0,1 94.00,268.83 Z"
+   fill="#ffffff"
+   stroke="none" />
+      <path
+   id="tower-01-wall"
+   d="M 94.00,291.19 A 4,4 0 0,1 96.21,287.61 L 188.21,241.61 A 4,4 0 0,1 194.00,245.19 L 194.00,398.00 A 4,4 0 0,1 190.00,402.00 L 98.00,402.00 A 4,4 0 0,1 94.00,398.00 Z"
+   fill="#ffffff"
+   stroke="none" />
+    </g>
+    <g
+   id="tower-02">
+      <path
+   id="tower-02-roof"
+   d="M 206.00,246.47 A 4,4 0 0,1 208.21,242.89 L 300.21,196.89 A 4,4 0 0,1 306.00,200.47 L 306.00,222.83 A 4,4 0 0,1 303.79,226.41 L 211.79,272.41 A 4,4 0 0,1 206.00,268.83 Z"
+   fill="#ffffff"
+   stroke="none" />
+      <path
+   id="tower-02-wall"
+   d="M 206.00,291.19 A 4,4 0 0,1 208.21,287.61 L 300.21,241.61 A 4,4 0 0,1 306.00,245.19 L 306.00,398.00 A 4,4 0 0,1 302.00,402.00 L 210.00,402.00 A 4,4 0 0,1 206.00,398.00 Z"
+   fill="#ffffff"
+   stroke="none" />
+    </g>
+    <g
+   id="chimney">
+      <rect
+   id="chimney-cap"
+   x="326"
+   y="82"
+   width="84"
+   height="28"
+   rx="4"
+   ry="4"
+   fill="#ffffff"
+   stroke="none" />
+      <path
+   id="chimney-body"
+   d="M 337.58,125.52 A 4,4 0 0,1 341.55,122.00 L 394.45,122.00 A 4,4 0 0,1 398.42,125.52 L 417.77,286.82 A 32,32 0 0,1 418.00,290.63 L 418.00,398.00 A 4,4 0 0,1 414.00,402.00 L 322.00,402.00 A 4,4 0 0,1 318.00,398.00 L 318.00,290.63 A 32,32 0 0,1 318.23,286.82 Z"
+   fill="#ffffff"
+   stroke="none" />
+      <path
+   d="m -66.190055,21 v -42 h 8.04 l 24.78,30.24 h -3.9 V -21 h 9.6 v 42 h -7.98 l -24.84,-30.24 h 3.9 V 21 Z m 54.220033,-6.24 v -7.5 l 25.74,-9.36 v 4.2 l -25.74,-9.36 v -7.5 l 28.56,10.86 V 3.9 Z M 32.230034,21 v -42 h 18.18 q 5.64,0 9.72,1.86 4.08,1.8 6.3,5.22 2.22,3.42 2.22,8.16 0,4.68 -2.22,8.1 -2.22,3.42 -6.3,5.28 -4.08,1.8 -9.72,1.8 h -12.78 l 4.32,-4.38 V 21 Z m 9.72,-14.88 -4.32,-4.62 h 12.24 q 4.5,0 6.72,-1.92 2.22,-1.92 2.22,-5.34 0,-3.48 -2.22,-5.4 -2.22,-1.92 -6.72,-1.92 h -12.24 l 4.32,-4.62 z"
+   id="chimney-text"
+   style="font-weight:bold;font-size:60px;font-family:Montserrat, sans-serif;-inkscape-font-specification:'Montserrat, Bold';text-align:center;letter-spacing:7px;text-anchor:middle;fill:#034f96"
+   transform="rotate(-90,318,-50)"
+   aria-label="N&gt;P" />
+    </g>
+    <rect
+   id="base-bar"
+   x="94"
+   y="414"
+   width="324"
+   height="16"
+   rx="4"
+   ry="4"
+   fill="#ffffff"
+   stroke="none" />
+  </g>
+</svg>

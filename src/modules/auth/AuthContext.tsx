@@ -12,7 +12,7 @@ export interface AuthContextValue {
   sessionNotice: string | null;
   login: (payload: LoginRequest) => Promise<StoredAuthSession>;
   logout: () => Promise<void>;
-  updateUser: (user: AuthUserSummary) => void;
+  updateUser: (user: Partial<AuthUserSummary>) => void;
   clearSessionNotice: () => void;
 }
 
@@ -45,7 +45,9 @@ export function resolveSafeRedirectTarget(from: unknown): string {
     trimmed.startsWith('/\\') ||
     trimmed.includes('://') ||
     trimmed === '/login' ||
-    trimmed.startsWith('/login?')
+    trimmed.startsWith('/login?') ||
+    trimmed === '/change-password' ||
+    trimmed.startsWith('/change-password?')
   ) {
     return '/';
   }
@@ -111,7 +113,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [queryClient, session?.access_token, session?.refresh_token]);
 
-  const updateUser = useCallback((user: AuthUserSummary): void => {
+  const updateUser = useCallback((user: Partial<AuthUserSummary>): void => {
     const updated = authStorage.updateUser(user);
     if (updated) {
       setSession(updated);

@@ -31,6 +31,34 @@ function makeAuthResponse(overrides?: Partial<AuthTokenResponse>): AuthTokenResp
   };
 }
 
+function makeProjectsSummaryPayload() {
+  return {
+    total_projects_count: 0,
+    active_projects_count: 0,
+    connected_repositories_count: 0,
+    synced_repositories_count: 0,
+    open_questions_count: 0,
+    blocking_questions_count: 0,
+    stories_completed_count: 0,
+    stories_total_count: 0,
+    outdated_projects_count: 0,
+    target_openspec_version: null,
+    last_sync_at: null,
+    watcher_status: 'OFFLINE',
+    watcher_last_heartbeat_at: null,
+    watcher_version: null,
+  };
+}
+
+function makeEmptyProjectsPage() {
+  return {
+    items: [],
+    total: 0,
+    limit: 50,
+    offset: 0,
+  };
+}
+
 function mockAuthenticatedBackend(options?: {
   logoutStatus?: number;
   refreshFails401?: boolean;
@@ -101,11 +129,28 @@ function mockAuthenticatedBackend(options?: {
       );
     }
 
-    if (url.includes('/projects')) {
-      return new Response(JSON.stringify({ data: [] }), {
+    if (url.includes('/projects/summary')) {
+      return new Response(JSON.stringify(makeProjectsSummaryPayload()), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
+    }
+
+    if (url.includes('/projects')) {
+      return new Response(JSON.stringify(makeEmptyProjectsPage()), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    if (url.includes('/questions/summary')) {
+      return new Response(
+        JSON.stringify({ ALL: 0, OPEN: 0, ANSWERED: 0, APPLIED: 0, DISMISSED: 0 }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      );
     }
 
     if (url.includes('/questions')) {
@@ -327,5 +372,31 @@ describe('App authentication integration', () => {
     expect(logoutCall).toBeDefined();
     expect(new Headers(logoutCall![1]?.headers).get('Authorization')).toBe('Bearer access-rotated');
     expect(JSON.parse(String(logoutCall![1]?.body))).toEqual({ refresh_token: 'refresh-rotated' });
+  });
+
+  it('keeps persisted must_change_password session gated with minimal header and allows logout from /change-password', async () => {
+    const user = userEvent.setup();
+    const pendingSession = makeAuthResponse();
+    pendingSession.user.must_change_password = true;
+    authStorage.saveTokenResponse(pendingSession, true);
+    const fetchMock = mockAuthenticatedBackend();
+
+    const { container } = renderApp(['/']);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Actualiza tu contraseña' })).toBeInTheDocument();
+    });
+    expect(container.querySelector('[data-container="app-nav"]')).toBeNull();
+    expect(container.querySelector('[data-container="app-profile-link"]')).toBeNull();
+    expect(container.querySelector('[data-container="app-backend-status"]')).not.toBeNull();
+    expect(container.querySelector('[data-container="app-logout-button"]')).not.toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Iniciar sesión' })).toBeInTheDocument();
+    });
+    expect(authStorage.getSession()).toBeNull();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/auth/logout'))).toBe(true);
   });
 });

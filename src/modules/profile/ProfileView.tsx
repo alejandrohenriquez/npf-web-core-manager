@@ -18,6 +18,7 @@ import {
   Shield,
   ShieldCheck,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
@@ -56,7 +57,7 @@ const PROJECT_ROLE_VARIANTS: Record<ProjectRole, 'default' | 'secondary' | 'outl
 };
 
 function toAuthUserSummary(profile: UserProfileResponse): AuthUserSummary {
-  return {
+  const summary: AuthUserSummary = {
     id: profile.id,
     username: profile.username,
     email: profile.email,
@@ -68,6 +69,10 @@ function toAuthUserSummary(profile: UserProfileResponse): AuthUserSummary {
     notify_blocking_questions: profile.notify_blocking_questions,
     confirm_on_design_approval: profile.confirm_on_design_approval,
   };
+  if (typeof profile.must_change_password === 'boolean') {
+    summary.must_change_password = profile.must_change_password;
+  }
+  return summary;
 }
 
 function getInitials(fullName: string, username: string): string {
@@ -161,7 +166,7 @@ const FeedbackBanner: React.FC<{ feedback: InlineFeedback; containerName?: strin
 };
 
 export const ProfileView: React.FC = () => {
-  const { updateUser, logout, isLoading: isAuthLoading } = useAuth();
+  const { user, updateUser, logout, isLoading: isAuthLoading } = useAuth();
   const profileQuery = useUserProfileQuery();
   const sessionsQuery = useUserSessionsQuery();
   const updateProfileMutation = useUpdateUserProfileMutation();
@@ -205,6 +210,17 @@ export const ProfileView: React.FC = () => {
       hasInitializedFormRef.current = true;
     }
   }, [profile]);
+
+  useEffect(() => {
+    if (
+      user &&
+      profile &&
+      typeof profile.must_change_password === 'boolean' &&
+      Boolean(user.must_change_password) !== profile.must_change_password
+    ) {
+      updateUser({ must_change_password: profile.must_change_password });
+    }
+  }, [profile, updateUser, user]);
 
   const timezoneOptions = useMemo(() => {
     const known = new Set(PRESET_TIMEZONES.map((opt) => opt.value));
@@ -399,6 +415,16 @@ export const ProfileView: React.FC = () => {
               </div>
             </div>
           </div>
+          {profile.is_system_admin && (
+            <Link
+              to="/admin/users"
+              data-container="profile-admin-users-link"
+              className="inline-flex items-center gap-2 rounded-md border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-100 hover:border-indigo-300 transition-colors"
+            >
+              <Users className="w-4 h-4" aria-hidden="true" />
+              <span>Administrar usuarios</span>
+            </Link>
+          )}
         </div>
       </div>
 

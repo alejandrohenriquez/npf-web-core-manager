@@ -9,7 +9,7 @@ import { LoginView } from '../LoginView';
 import { AUTH_STORAGE_KEY, authStorage } from '../../../services/authStorage';
 import { AuthTokenResponse } from '../../../types';
 
-function makeAuthResponse(): AuthTokenResponse {
+function makeAuthResponse(userOverrides?: Partial<AuthTokenResponse['user']>): AuthTokenResponse {
   return {
     access_token: 'access-token-1',
     refresh_token: 'refresh-token-1',
@@ -25,6 +25,7 @@ function makeAuthResponse(): AuthTokenResponse {
       timezone: 'America/Santiago',
       is_active: true,
       is_system_admin: true,
+      ...userOverrides,
     },
   };
 }
@@ -40,6 +41,7 @@ function renderLoginView(initialEntry: string | { pathname: string; state?: unkn
         <AuthProvider>
           <Routes>
             <Route path="/login" element={<LoginView />} />
+            <Route path="/change-password" element={<div>Change Password Destino</div>} />
             <Route path="/" element={<div>Dashboard Destino</div>} />
             <Route path="/projects/:projectKey/kanban" element={<div>Kanban Destino</div>} />
           </Routes>
@@ -227,5 +229,30 @@ describe('LoginView', () => {
 
     const networkAlert = await screen.findByRole('alert');
     expect(networkAlert).toHaveTextContent(/conectar con el servidor/i);
+  });
+
+  it('redirects to /change-password preserving return target when login returns must_change_password=true', async () => {
+    const user = userEvent.setup();
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(makeAuthResponse({ must_change_password: true })), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    ) as typeof fetch;
+
+    renderLoginView({
+      pathname: '/login',
+      state: { from: { pathname: '/projects/NPF/kanban' } },
+    });
+
+    await user.type(screen.getByLabelText('Usuario o correo electrónico'), 'atorres');
+    await user.type(screen.getByLabelText('Contraseña'), 'TempPassword!2026');
+    await user.click(screen.getByRole('button', { name: 'Entrar al Dashboard' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Change Password Destino')).toBeInTheDocument();
+    });
+    expect(authStorage.getSession()?.user.must_change_password).toBe(true);
+    expect(screen.queryByText('Kanban Destino')).not.toBeInTheDocument();
   });
 });

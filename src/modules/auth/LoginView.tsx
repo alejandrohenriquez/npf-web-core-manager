@@ -52,14 +52,18 @@ export const LoginView: React.FC = () => {
     setIsSubmitting(true);
 
     try {
-      await login({
+      const stored = await login({
         identifier: cleanedIdentifier,
         password,
         remember_me: rememberMe,
       });
       const state = location.state as { from?: unknown } | null;
       const target = resolveSafeRedirectTarget(state?.from);
-      navigate(target, { replace: true });
+      if (stored.user.must_change_password === true) {
+        navigate('/change-password', { state: { from: target }, replace: true });
+      } else {
+        navigate(target, { replace: true });
+      }
     } catch (err) {
       setErrorMessage(mapLoginError(err));
     } finally {

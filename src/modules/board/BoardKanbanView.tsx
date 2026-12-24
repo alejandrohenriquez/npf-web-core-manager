@@ -1,5 +1,6 @@
 import React from 'react';
 import { BoardStoryCard } from './BoardStoryCard';
+import { KANBAN_PIPELINE_COLUMNS, resolveStoryPipelineStage } from './boardFormatters';
 import { Story } from '../../types';
 
 interface BoardKanbanViewProps {
@@ -8,32 +9,31 @@ interface BoardKanbanViewProps {
 }
 
 export const BoardKanbanView: React.FC<BoardKanbanViewProps> = ({ stories, onStoryClick }) => {
-  const columns: { id: Story['status']; label: string; color: string }[] = [
-    { id: 'BACKLOG', label: 'Backlog', color: 'border-slate-300' },
-    { id: 'TODO', label: 'Por Hacer (Todo)', color: 'border-blue-400' },
-    { id: 'IN_PROGRESS', label: 'En Progreso', color: 'border-amber-400' },
-    { id: 'IN_REVIEW', label: 'En Revisión', color: 'border-purple-400' },
-    { id: 'DONE', label: 'Completadas', color: 'border-emerald-400' },
-  ];
-
   return (
     <div data-container="board-kanban" className="overflow-x-auto pb-4">
-      <div className="grid grid-cols-1 md:grid-cols-[repeat(5,minmax(280px,1fr))] gap-4 items-start">
-        {columns.map((col) => {
-          const colStories = stories.filter((s) => s.status === col.id);
+      <div className="grid grid-cols-7 min-w-[1680px] gap-3 items-start">
+        {KANBAN_PIPELINE_COLUMNS.map((col) => {
+          const colStories = stories.filter((s) => resolveStoryPipelineStage(s) === col.id);
 
           return (
             <div
               key={col.id}
-              data-container={`board-column-${col.id.toLowerCase()}`}
-              className="flex flex-col rounded-xl bg-slate-100/70 p-3 min-h-[500px] border border-slate-200"
+              data-container={col.containerName}
+              className={`flex flex-col rounded-xl p-3 min-h-[500px] border ${col.columnBgClass}`}
             >
               {/* Column Header */}
-              <div className={`flex items-center justify-between pb-3 mb-3 border-b-2 ${col.color}`}>
-                <span className="text-xs font-bold uppercase text-slate-700 tracking-wider">
-                  {col.label}
-                </span>
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-200 text-xs font-semibold text-slate-700">
+              <div className={`flex items-center justify-between pb-2.5 mb-3 border-b-2 ${col.borderClass}`}>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {col.dotClass && (
+                    <span className={`w-2 h-2 rounded-full flex-shrink-0 ${col.dotClass}`} />
+                  )}
+                  <span className="text-xs font-bold uppercase text-slate-700 tracking-wider truncate">
+                    {col.label}
+                  </span>
+                </div>
+                <span
+                  className={`flex h-5 min-w-[20px] px-1.5 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${col.countBadgeClass}`}
+                >
                   {colStories.length}
                 </span>
               </div>
@@ -49,7 +49,7 @@ export const BoardKanbanView: React.FC<BoardKanbanViewProps> = ({ stories, onSto
                 ))}
 
                 {colStories.length === 0 && (
-                  <div className="py-8 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-lg">
+                  <div className="py-8 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-lg bg-white/40">
                     Sin historias
                   </div>
                 )}

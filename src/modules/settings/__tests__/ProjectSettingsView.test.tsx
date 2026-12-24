@@ -372,11 +372,91 @@ describe('ProjectSettingsView', () => {
     expect(container.querySelector('a[href*="/admin/users"]')).toBeNull();
     expect(screen.getByLabelText('Personal Access Token (GitHub PAT)')).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/GitHub App/i);
-    expect(container.textContent).not.toMatch(/stitch_project_url/i);
+    expect(screen.getByLabelText(/URL de proyecto Stitch/i)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /ver repositorios/i })).toHaveAttribute(
       'href',
       '/projects/NPF/changes',
     );
+  });
+
+  it('prefills, validates, renders safe external link, omits when unchanged, updates, and clears stitch_project_url to null', async () => {
+    const user = userEvent.setup();
+    const initialUrl = 'https://stitch.withgoogle.com/projects/17060361252442863318';
+    const fetchMock = mockStandardRoutes({
+      project: makeProject({ stitch_project_url: initialUrl }),
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    renderSettingsRoute();
+
+    const stitchInput = (await screen.findByLabelText(/URL de proyecto Stitch/i)) as HTMLInputElement;
+    expect(stitchInput.value).toBe(initialUrl);
+
+    const extLink = screen.getByRole('link', { name: /Abrir en Stitch/i });
+    expect(extLink).toHaveAttribute('href', initialUrl);
+    expect(extLink).toHaveAttribute('target', '_blank');
+    expect(extLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    // Unchanged stitch_project_url is omitted when saving another project field
+    const nameInput = screen.getByLabelText('Nombre del proyecto');
+    await user.clear(nameInput);
+    await user.type(nameInput, 'NP Factory Updated');
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => {
+      expect(screen.getByText('Cambios guardados')).toBeInTheDocument();
+    });
+    const firstProjectPatch = fetchMock.mock.calls.filter(
+      ([url, init]) => String(url).endsWith('/projects/NPF') && init?.method === 'PATCH',
+    )[0];
+    expect(JSON.parse(String(firstProjectPatch[1]?.body))).toEqual({ name: 'NP Factory Updated' });
+
+    // Invalid URL hides safe link and blocks PATCH
+    fireEvent.change(stitchInput, { target: { value: 'https://user:pass@stitch.example/p' } });
+    expect(screen.queryByRole('link', { name: /Abrir en Stitch/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    expect(await screen.findByText(/credenciales embebidas/i)).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url, init]) => String(url).endsWith('/projects/NPF') && init?.method === 'PATCH',
+      ),
+    ).toHaveLength(1);
+
+    // Valid new URL updates stitch_project_url
+    const updatedUrl = 'https://stitch.withgoogle.com/projects/999999999';
+    fireEvent.change(stitchInput, { target: { value: updatedUrl } });
+    expect(screen.getByRole('link', { name: /Abrir en Stitch/i })).toHaveAttribute('href', updatedUrl);
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url, init]) => String(url).endsWith('/projects/NPF') && init?.method === 'PATCH',
+        ),
+      ).toHaveLength(2);
+    });
+    const secondProjectPatch = fetchMock.mock.calls.filter(
+      ([url, init]) => String(url).endsWith('/projects/NPF') && init?.method === 'PATCH',
+    )[1];
+    expect(JSON.parse(String(secondProjectPatch[1]?.body))).toEqual({
+      stitch_project_url: updatedUrl,
+    });
+
+    // Clearing field sends explicit null and hides link
+    fireEvent.change(stitchInput, { target: { value: '' } });
+    expect(screen.queryByRole('link', { name: /Abrir en Stitch/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url, init]) => String(url).endsWith('/projects/NPF') && init?.method === 'PATCH',
+        ),
+      ).toHaveLength(3);
+    });
+    const thirdProjectPatch = fetchMock.mock.calls.filter(
+      ([url, init]) => String(url).endsWith('/projects/NPF') && init?.method === 'PATCH',
+    )[2];
+    expect(JSON.parse(String(thirdProjectPatch[1]?.body))).toEqual({
+      stitch_project_url: null,
+    });
   });
 
   it('renders loading indicator and actionable error state with Reintentar', async () => {
@@ -738,6 +818,7 @@ describe('ProjectSettingsView', () => {
       expect(screen.getByRole('button', { name: 'Probar envío' })).toBeDisabled();
       expect(screen.getByRole('button', { name: 'Archivar proyecto NPF' })).toBeDisabled();
       expect(screen.getByLabelText('Nombre del proyecto')).toBeDisabled();
+      expect(screen.getByLabelText(/URL de proyecto Stitch/i)).toBeDisabled();
       expect(screen.getByLabelText('Canal o Chat ID de Telegram')).toBeDisabled();
       expect(screen.getByLabelText('Bot Token (Telegram Bot API)')).toBeDisabled();
       expect(screen.getByTestId('tg-bot-token-masked-preview')).toHaveTextContent('7194••••mX2p');

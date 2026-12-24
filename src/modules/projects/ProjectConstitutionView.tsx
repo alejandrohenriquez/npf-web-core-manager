@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useQuery } from '@tanstack/react-query';
-import { BookOpen, Copy, Check, Eye, Code, ShieldCheck } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { BookOpen, Copy, Check, Eye, Code, ExternalLink, ShieldCheck } from 'lucide-react';
 import { projectsService } from '../../services/projectsService';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
@@ -65,13 +66,19 @@ export const ProjectConstitutionView: React.FC<ProjectConstitutionViewProps> = (
             </>
           )}
         </p>
-        {onGoToRepositories && (
-          <div className="pt-2">
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+          {onGoToRepositories && (
             <Button variant="outline" size="sm" onClick={onGoToRepositories}>
               Ir al Mapa de Repositorios
             </Button>
-          </div>
-        )}
+          )}
+          <Link to={`/projects/${encodeURIComponent(projectKey)}/constitution`}>
+            <Button variant="outline" size="sm" className="gap-1.5">
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Abrir vista dedicada</span>
+            </Button>
+          </Link>
+        </div>
       </div>
     );
   }
@@ -131,6 +138,13 @@ export const ProjectConstitutionView: React.FC<ProjectConstitutionViewProps> = (
             {copied ? <Check className="w-3.5 h-3.5 text-emerald-600 mr-1" /> : <Copy className="w-3.5 h-3.5 mr-1" />}
             <span>{copied ? 'Copiado' : 'Copiar'}</span>
           </Button>
+
+          <Link to={`/projects/${encodeURIComponent(projectKey)}/constitution`}>
+            <Button variant="outline" size="sm" className="text-xs h-7 px-2.5 gap-1">
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Abrir vista dedicada</span>
+            </Button>
+          </Link>
         </div>
       </div>
 

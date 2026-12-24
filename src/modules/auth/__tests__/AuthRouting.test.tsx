@@ -12,7 +12,7 @@ import { authStorage } from '../../../services/authStorage';
 import { request } from '../../../services/apiClient';
 import { AuthTokenResponse } from '../../../types';
 
-function makeAuthResponse(): AuthTokenResponse {
+function makeAuthResponse(overrides?: Partial<AuthTokenResponse['user']>): AuthTokenResponse {
   return {
     access_token: 'access-valid',
     refresh_token: 'refresh-valid',
@@ -28,6 +28,7 @@ function makeAuthResponse(): AuthTokenResponse {
       timezone: 'America/Santiago',
       is_active: true,
       is_system_admin: true,
+      ...overrides,
     },
   };
 }
@@ -84,9 +85,13 @@ function renderWithAuthRoutes(initialEntries: string[]) {
             <Route element={<RedirectIfAuthenticated />}>
               <Route path="/login" element={<LoginHarness />} />
             </Route>
+            <Route element={<RequireAuth allowPasswordChange />}>
+              <Route path="/change-password" element={<ProtectedProbe label="Force Password Change View" />} />
+            </Route>
             <Route element={<RequireAuth />}>
               <Route path="/" element={<ProtectedProbe label="Dashboard Home" />} />
               <Route path="/profile" element={<ProtectedProbe label="Profile View" />} />
+              <Route path="/admin/users" element={<ProtectedProbe label="Users Admin View" />} />
               <Route path="/projects/:projectKey/kanban" element={<ProtectedProbe label="Kanban View" />} />
             </Route>
           </Routes>
@@ -113,12 +118,25 @@ describe('AuthContext and route guards', () => {
 
   it('redirects unauthenticated visitor from protected route to /login and returns after login', async () => {
     const user = userEvent.setup();
-    globalThis.fetch = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify(makeAuthResponse()), {
+    globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/notifications')) {
+        return new Response(
+          JSON.stringify({
+            items: [],
+            total: 0,
+            limit: 1,
+            offset: 0,
+            counts: { all: 0, unread: 0, GITHUB_PR: 0, OPENSPEC_CHANGE: 0, QUESTION: 0, SYSTEM: 0 },
+            summary: { active_blockers_count: 0, pending_prs_count: 0, last_synced_at: null },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify(makeAuthResponse()), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
-      })
-    ) as typeof fetch;
+      });
+    }) as typeof fetch;
 
     renderWithAuthRoutes(['/projects/NPF/kanban?epic=E1']);
 
@@ -174,17 +192,58 @@ describe('AuthContext and route guards', () => {
     expect(resolveSafeRedirectTarget('//evil.example/phish')).toBe('/');
     expect(resolveSafeRedirectTarget({ pathname: '//evil.example' })).toBe('/');
     expect(resolveSafeRedirectTarget({ pathname: '/login' })).toBe('/');
+    expect(resolveSafeRedirectTarget({ pathname: '/change-password' })).toBe('/');
     expect(resolveSafeRedirectTarget(null)).toBe('/');
+  });
+
+  it('gates private routes and /login to /change-password when must_change_password is true', () => {
+    authStorage.saveTokenResponse(makeAuthResponse({ must_change_password: true }), true);
+
+    const { unmount } = renderWithAuthRoutes(['/admin/users']);
+    expect(screen.getByText('Force Password Change View')).toBeInTheDocument();
+    expect(screen.queryByText('Users Admin View')).not.toBeInTheDocument();
+    unmount();
+
+    const loginAttempt = renderWithAuthRoutes(['/login']);
+    expect(screen.getByText('Force Password Change View')).toBeInTheDocument();
+    loginAttempt.unmount();
+  });
+
+  it('redirects away from /change-password when must_change_password is false and toggles app-admin-users-link by role', () => {
+    authStorage.saveTokenResponse(makeAuthResponse({ is_system_admin: true, must_change_password: false }), true);
+    const adminRender = renderWithAuthRoutes(['/change-password']);
+    expect(screen.getByText('Dashboard Home')).toBeInTheDocument();
+    expect(adminRender.container.querySelector('[data-container="app-admin-users-link"]')).not.toBeNull();
+    adminRender.unmount();
+
+    authStorage.saveTokenResponse(makeAuthResponse({ is_system_admin: false, must_change_password: false }), true);
+    const userRender = renderWithAuthRoutes(['/']);
+    expect(screen.getByText('Dashboard Home')).toBeInTheDocument();
+    expect(userRender.container.querySelector('[data-container="app-admin-users-link"]')).toBeNull();
+    userRender.unmount();
   });
 
   it('redirects unauthenticated visit to /profile to /login and returns after login', async () => {
     const user = userEvent.setup();
-    globalThis.fetch = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify(makeAuthResponse()), {
+    globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/notifications')) {
+        return new Response(
+          JSON.stringify({
+            items: [],
+            total: 0,
+            limit: 1,
+            offset: 0,
+            counts: { all: 0, unread: 0, GITHUB_PR: 0, OPENSPEC_CHANGE: 0, QUESTION: 0, SYSTEM: 0 },
+            summary: { active_blockers_count: 0, pending_prs_count: 0, last_synced_at: null },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify(makeAuthResponse()), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
-      })
-    ) as typeof fetch;
+      });
+    }) as typeof fetch;
 
     renderWithAuthRoutes(['/profile']);
 

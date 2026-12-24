@@ -169,4 +169,29 @@ describe('authStorage', () => {
     expect(window.localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
     expect(window.sessionStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
   });
+
+  it('preserves must_change_password across saveTokenResponse, getSession, and updateUser', () => {
+    const tokens = buildTokenResponse();
+    tokens.user.must_change_password = true;
+
+    const saved = authStorage.saveTokenResponse(tokens, true);
+    expect(saved.user.must_change_password).toBe(true);
+    expect(authStorage.getSession()?.user.must_change_password).toBe(true);
+
+    // Updating another field keeps must_change_password=true
+    const afterName = authStorage.updateUser({ full_name: 'Andrea Cambio Pendiente' });
+    expect(afterName?.user.must_change_password).toBe(true);
+
+    // Clearing must_change_password persists false
+    const cleared = authStorage.updateUser({ must_change_password: false });
+    expect(cleared?.user.must_change_password).toBe(false);
+    expect(authStorage.getSession()?.user.must_change_password).toBe(false);
+  });
+
+  it('loads legacy sessions without must_change_password cleanly', () => {
+    const saved = authStorage.saveTokenResponse(buildTokenResponse(), false);
+    expect(saved.user.must_change_password).toBeUndefined();
+    const updated = authStorage.updateUser({ full_name: 'Legacy User' });
+    expect(updated?.user.must_change_password).toBeUndefined();
+  });
 });

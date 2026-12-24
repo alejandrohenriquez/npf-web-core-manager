@@ -23,7 +23,9 @@ export const Sheet: React.FC<SheetProps> = ({ open, onClose, title, containerNam
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
             <h2 className="text-lg font-bold text-slate-900">{title || 'Detalle'}</h2>
             <button
+              type="button"
               onClick={onClose}
+              aria-label="Cerrar"
               className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700 transition"
             >
               <X className="w-5 h-5" />
