@@ -11,10 +11,12 @@ import {
   getChangeInspectPath,
   getReviewSummaryMeta,
   getStoryDeepLinkPath,
+  getStoryDetailPath,
   mapArtifactReviewError,
   mapChangeDetailError,
   mapChangesLoadError,
   mapGroupChangesError,
+  resolveArtifactPanelStage,
   resolveTaskStatus,
 } from '../changeFormatters';
 
@@ -92,19 +94,34 @@ describe('changeFormatters', () => {
     expect(resolveTaskStatus({ is_completed: true })).toBe('DONE');
   });
 
-  it('encodes paths and resolves artifact action id', () => {
+  it('encodes paths, supports inspect query options, and resolves rel_path-first artifact action id', () => {
     expect(getChangeInspectPath('NPF', { id: 'uuid-1', key: 'npf-web:add-foo' })).toBe(
       '/projects/NPF/changes/npf-web%3Aadd-foo',
     );
     expect(getChangeInspectPath('NPF', { id: 'uuid-1', key: null as unknown as undefined })).toBe(
       '/projects/NPF/changes/uuid-1',
     );
-    expect(getStoryDeepLinkPath('NPF', 'NPF-32')).toBe('/projects/NPF?story=NPF-32');
+    expect(
+      getChangeInspectPath('NPF', { id: 'uuid-1', key: 'NPF-32.1' }, {
+        panel: 'specs',
+        artifact: 'specs/ui/spec.md',
+      }),
+    ).toBe('/projects/NPF/changes/NPF-32.1?panel=specs&artifact=specs%2Fui%2Fspec.md');
+    expect(resolveArtifactPanelStage('proposal.md')).toBe('proposal');
+    expect(resolveArtifactPanelStage('design.md')).toBe('design');
+    expect(resolveArtifactPanelStage('specs/ui/spec.md')).toBe('specs');
+    expect(resolveArtifactPanelStage('tasks.md')).toBe('tasks');
+    expect(resolveArtifactPanelStage('.openspec.yaml')).toBeUndefined();
+    expect(getStoryDetailPath('NPF', 'NPF-32')).toBe('/projects/NPF/stories/NPF-32');
+    expect(getStoryDeepLinkPath('NPF', 'NPF-32')).toBe('/projects/NPF/stories/NPF-32');
     expect(getArtifactActionId(makeArtifact({ artifact_id: 'design', rel_path: 'design.md' }))).toBe(
-      'design',
+      'design.md',
     );
-    expect(getArtifactActionId(makeArtifact({ artifact_id: '', rel_path: 'specs/a/spec.md' }))).toBe(
-      'specs/a/spec.md',
+    expect(
+      getArtifactActionId(makeArtifact({ artifact_id: 'spec', rel_path: 'specs/a/spec.md' })),
+    ).toBe('specs/a/spec.md');
+    expect(getArtifactActionId(makeArtifact({ artifact_id: 'fallback-id', rel_path: '   ' }))).toBe(
+      'fallback-id',
     );
   });
 
@@ -210,6 +227,12 @@ describe('changeFormatters', () => {
     expect(
       mapArtifactReviewError(new ApiError(403, 'FORBIDDEN', rawDetail)),
     ).toContain('ARCHITECT');
+    const ambiguousMsg = mapArtifactReviewError(
+      new ApiError(409, 'AMBIGUOUS_ARTIFACT_ID', rawDetail),
+    );
+    expect(ambiguousMsg).toContain('Más de un artefacto');
+    expect(ambiguousMsg).not.toContain('192.168.31.30');
+    expect(ambiguousMsg).not.toContain('secret-token');
     expect(mapArtifactReviewError(new Error('Network down'))).not.toContain('secret-token');
   });
 

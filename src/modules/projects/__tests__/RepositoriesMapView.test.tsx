@@ -416,4 +416,71 @@ describe('RepositoriesMapView', () => {
     renderView('NPF');
     expect(await screen.findByText('Sin artefactos')).toBeInTheDocument();
   });
+
+  it('renders Proyecto Stitch column with safe canonical link and omits unsafe/credentialed URLs', async () => {
+    vi.mocked(projectsService.getRepositories).mockResolvedValueOnce([
+      {
+        ...makeRepos()[0],
+        id: 'repo-web-ok',
+        name: 'npf-web-admin',
+        repo_type: 'WEB',
+        stitch_project_id: '3433082274676256234',
+        stitch_project_url: 'https://stitch.withgoogle.com/projects/3433082274676256234',
+      },
+      {
+        ...makeRepos()[0],
+        id: 'repo-web-js',
+        name: 'npf-web-js',
+        repo_type: 'WEB',
+        stitch_project_id: '123',
+        stitch_project_url: 'javascript:alert(1)',
+      },
+      {
+        ...makeRepos()[0],
+        id: 'repo-web-cred',
+        name: 'npf-web-cred',
+        repo_type: 'WEB',
+        stitch_project_id: '123',
+        stitch_project_url: 'https://user:pass@stitch.withgoogle.com/projects/123',
+      },
+      {
+        ...makeRepos()[0],
+        id: 'repo-web-empty-userinfo',
+        name: 'npf-web-empty-userinfo',
+        repo_type: 'WEB',
+        stitch_project_id: '123',
+        stitch_project_url: 'https://@stitch.withgoogle.com/projects/123',
+      },
+      makeRepos()[1],
+    ]);
+
+    renderView('NPF');
+    const matrixEl = (await waitFor(() => {
+      const el = document.querySelector('[data-container="repo-matrix"]');
+      expect(el).toBeInTheDocument();
+      return el!;
+    })) as HTMLElement;
+
+    expect(within(matrixEl).getByRole('columnheader', { name: 'Proyecto Stitch' })).toBeInTheDocument();
+    expect(within(matrixEl).getByText('3433082274676256234')).toBeInTheDocument();
+
+    const safeLink = within(matrixEl).getByRole('link', { name: 'Abrir npf-web-admin en Stitch' });
+    expect(safeLink).toHaveAttribute(
+      'href',
+      'https://stitch.withgoogle.com/projects/3433082274676256234',
+    );
+    expect(safeLink).toHaveAttribute('target', '_blank');
+    expect(safeLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    expect(within(matrixEl).getAllByText('URL no segura omitida')).toHaveLength(3);
+    expect(matrixEl.querySelectorAll('a[href^="javascript:"]')).toHaveLength(0);
+    expect(matrixEl.querySelectorAll('a[href*="user:pass@"]')).toHaveLength(0);
+    expect(matrixEl.querySelectorAll('a[href*="https://@"]')).toHaveLength(0);
+    expect(within(matrixEl).queryByRole('link', { name: /Abrir npf-web-js/i })).not.toBeInTheDocument();
+    expect(within(matrixEl).queryByRole('link', { name: /Abrir npf-web-cred/i })).not.toBeInTheDocument();
+    expect(
+      within(matrixEl).queryByRole('link', { name: /Abrir npf-web-empty-userinfo/i }),
+    ).not.toBeInTheDocument();
+    expect(within(matrixEl).getAllByText('—').length).toBeGreaterThanOrEqual(1);
+  });
 });

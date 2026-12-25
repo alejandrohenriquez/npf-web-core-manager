@@ -1,17 +1,28 @@
 import React from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, ArrowLeft, Kanban, Layers, RefreshCw } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { useChangeDetailQuery } from '../../hooks/useChangeDetailQuery';
 import { useUserProfileQuery } from '../../hooks/useUserProfileQuery';
 import { projectsService } from '../../services/projectsService';
+import { OpenSpecStageKey } from '../openspec/OpenSpecArtifactGraph';
+import { ConstitutionReferenceProvider } from '../constitution/ConstitutionReferenceProvider';
 import { ChangeInspectPanel } from './ChangeInspectPanel';
 import {
   canReviewArtifactsForProject,
-  getStoryDeepLinkPath,
+  getStoryDetailPath,
   mapChangeDetailError,
+  resolveArtifactPanelStage,
 } from './changeFormatters';
+
+const VALID_PANEL_STAGES = new Set<OpenSpecStageKey>(['proposal', 'specs', 'design', 'tasks']);
+
+function parseInitialPanel(raw: string | null): OpenSpecStageKey | undefined {
+  if (!raw) return undefined;
+  const normalized = raw.trim().toLowerCase() as OpenSpecStageKey;
+  return VALID_PANEL_STAGES.has(normalized) ? normalized : undefined;
+}
 
 export interface ChangeInspectViewProps {
   projectKey?: string;
@@ -23,8 +34,13 @@ export const ChangeInspectView: React.FC<ChangeInspectViewProps> = ({
   changeRef: propChangeRef,
 }) => {
   const params = useParams<{ projectKey: string; ref: string }>();
+  const [searchParams] = useSearchParams();
   const projectKey = propProjectKey || params.projectKey || '';
   const changeRef = propChangeRef || params.ref || '';
+
+  const initialArtifactPath = searchParams.get('artifact')?.trim() || undefined;
+  const initialPanel =
+    parseInitialPanel(searchParams.get('panel')) || resolveArtifactPanelStage(initialArtifactPath);
 
   const encodedProjectKey = encodeURIComponent(projectKey);
   const changeQuery = useChangeDetailQuery(changeRef);
@@ -53,7 +69,8 @@ export const ChangeInspectView: React.FC<ChangeInspectViewProps> = ({
         : 'Modo solo lectura: se requiere rol ARCHITECT, OWNER o administrador del sistema para validar o solicitar cambios.';
 
   return (
-    <div className="space-y-5">
+    <ConstitutionReferenceProvider projectKey={projectKey}>
+      <div className="space-y-5">
       <div
         data-container="change-inspect-header"
         className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm"
@@ -80,7 +97,7 @@ export const ChangeInspectView: React.FC<ChangeInspectViewProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           {change?.story_key && (
-            <Link to={getStoryDeepLinkPath(projectKey, change.story_key)}>
+            <Link to={getStoryDetailPath(projectKey, change.story_key)}>
               <Button variant="outline" size="sm" className="h-8 text-xs">
                 Detalle Historia {change.story_key}
               </Button>
@@ -157,8 +174,11 @@ export const ChangeInspectView: React.FC<ChangeInspectViewProps> = ({
           canReviewArtifacts={canReviewArtifacts}
           isArchived={isArchived}
           readOnlyReason={readOnlyReason}
+          initialPanel={initialPanel}
+          initialArtifactPath={initialArtifactPath}
         />
       )}
-    </div>
+      </div>
+    </ConstitutionReferenceProvider>
   );
 };

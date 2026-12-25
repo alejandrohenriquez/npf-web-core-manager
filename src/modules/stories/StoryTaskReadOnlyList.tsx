@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { resolveTaskStatus } from '../changes/changeFormatters';
 import { SafeMarkdownContent } from '../openspec/SafeMarkdownContent';
+import { InlineReferenceText } from '../openspec/InlineReferenceText';
 import {
   Activity,
   CheckCircle2,
@@ -510,7 +511,7 @@ export const StoryTaskReadOnlyList: React.FC<StoryTaskReadOnlyListProps> = ({
                               </span>
                             )}
                             <span className="font-semibold text-slate-900 text-[13px] leading-snug">
-                              {t.title.replace(/`([^`]+)`/g, '$1')}
+                              <InlineReferenceText text={t.title.replace(/`([^`]+)`/g, '$1')} />
                             </span>
                           </div>
 
@@ -536,10 +537,7 @@ export const StoryTaskReadOnlyList: React.FC<StoryTaskReadOnlyListProps> = ({
 
                         {showDescriptions && t.description && (
                           <div className="mt-1.5 pl-3 border-l-2 border-indigo-200 bg-slate-50/70 rounded-r-md py-2 px-3 text-xs text-slate-700 leading-relaxed">
-                            <SafeMarkdownContent
-                              content={t.description}
-                              className="prose prose-slate prose-xs max-w-none"
-                            />
+                            <SafeMarkdownContent content={t.description} density="compact" />
                           </div>
                         )}
                       </div>

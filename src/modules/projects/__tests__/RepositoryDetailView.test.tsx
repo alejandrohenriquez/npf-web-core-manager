@@ -365,7 +365,9 @@ describe('RepositoryDetailView', () => {
     vi.mocked(usersService.getMyProfile).mockResolvedValueOnce(makeProfile('OWNER'));
     renderDetail();
     await waitFor(() => {
-      expect(screen.getByText(/Proyecto archivado en modo solo lectura/i)).toBeInTheDocument();
+      const banner = document.querySelector('[data-container="repository-detail-readonly-banner"]');
+      expect(banner).toBeInTheDocument();
+      expect(banner).toHaveTextContent(/Proyecto archivado en modo solo lectura/i);
     });
     expect(screen.getByRole('button', { name: /Sincronizar GitHub/i })).toBeDisabled();
   });
@@ -407,5 +409,213 @@ describe('RepositoryDetailView', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     expect(await screen.findByText('npf-svc-core-manager')).toBeInTheDocument();
+  });
+
+  it('renders header Abrir en Stitch safely and omits javascript: and credentialed Stitch URLs', async () => {
+    // Safe URL
+    vi.mocked(projectsService.getRepositoryDetail).mockResolvedValueOnce(
+      makeDetail({
+        name: 'npf-web-admin',
+        repo_type: 'WEB',
+        stitch_project_id: '3433082274676256234',
+        stitch_project_url: 'https://stitch.withgoogle.com/projects/3433082274676256234',
+      }),
+    );
+    const v1 = renderDetail('NPF', 'npf-web-admin');
+    const headerLinks = await screen.findAllByRole('link', { name: /Abrir en Stitch/i });
+    expect(headerLinks[0]).toHaveAttribute(
+      'href',
+      'https://stitch.withgoogle.com/projects/3433082274676256234',
+    );
+    expect(headerLinks[0]).toHaveAttribute('target', '_blank');
+    expect(headerLinks[0]).toHaveAttribute('rel', 'noopener noreferrer');
+    v1.unmount();
+
+    // Unsafe URLs: javascript:, user:pass@, empty userinfo @
+    for (const unsafeUrl of [
+      'javascript:alert(1)',
+      'https://user:pass@stitch.withgoogle.com/projects/123',
+      'https://@stitch.withgoogle.com/projects/123',
+    ]) {
+      vi.mocked(projectsService.getRepositoryDetail).mockResolvedValueOnce(
+        makeDetail({
+          name: 'npf-web-admin',
+          repo_type: 'WEB',
+          stitch_project_id: '123',
+          stitch_project_url: unsafeUrl,
+        }),
+      );
+      const view = renderDetail('NPF', 'npf-web-admin');
+      await screen.findByText('npf-web-admin');
+      expect(screen.queryByRole('link', { name: /Abrir en Stitch/i })).not.toBeInTheDocument();
+      expect(screen.getAllByText('URL Stitch no segura omitida').length).toBeGreaterThanOrEqual(1);
+      expect(document.querySelectorAll('a[href^="javascript:"]')).toHaveLength(0);
+      expect(document.querySelectorAll('a[href*="user:pass@"]')).toHaveLength(0);
+      expect(document.querySelectorAll('a[href*="https://@"]')).toHaveLength(0);
+      view.unmount();
+    }
+  });
+
+  it('allows OWNER to copy, update and clear stitch_project_id in repository-detail-stitch-card with cache invalidation', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    vi.mocked(usersService.getMyProfile).mockResolvedValue(makeProfile('OWNER'));
+    vi.mocked(projectsService.getRepositoryDetail).mockResolvedValue(
+      makeDetail({
+        name: 'npf-web-admin',
+        repo_type: 'WEB',
+        stitch_project_id: '3433082274676256234',
+        stitch_project_url: 'https://stitch.withgoogle.com/projects/3433082274676256234',
+      }),
+    );
+    const updateSpy = vi
+      .spyOn(projectsService, 'updateRepository')
+      .mockResolvedValueOnce({
+        id: 'repo-1',
+        project_id: 'proj-1',
+        name: 'npf-web-admin',
+        repo_type: 'WEB',
+        stitch_project_id: '8842109351742091102',
+        stitch_project_url: 'https://stitch.withgoogle.com/projects/8842109351742091102',
+        specs_count: 1,
+        specs_inventory: [],
+        created_at: '2026-12-01T00:00:00Z',
+      })
+      .mockResolvedValueOnce({
+        id: 'repo-1',
+        project_id: 'proj-1',
+        name: 'npf-web-admin',
+        repo_type: 'WEB',
+        stitch_project_id: null,
+        stitch_project_url: null,
+        specs_count: 1,
+        specs_inventory: [],
+        created_at: '2026-12-01T00:00:00Z',
+      });
+
+    const { invalidateSpy } = renderDetail('NPF', 'npf-web-admin');
+    const card = (await waitFor(() => {
+      const el = document.querySelector('[data-container="repository-detail-stitch-card"]');
+      expect(el).toBeInTheDocument();
+      return el!;
+    })) as HTMLElement;
+
+    // Copy ID
+    fireEvent.click(card.querySelector('button:not([disabled])') as HTMLButtonElement);
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith('3433082274676256234');
+    });
+    expect(card).toHaveTextContent('Copiado');
+
+    // Save normalized projects/<id>
+    const input = card.querySelector('#repo-detail-stitch-id') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'projects/8842109351742091102' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenNthCalledWith(1, 'NPF', 'npf-web-admin', {
+        stitch_project_id: '8842109351742091102',
+      });
+    });
+    const keys = invalidateSpy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        '["repositories","NPF"]',
+        '["repository_detail","NPF"]',
+        '["project","NPF"]',
+        '["projects"]',
+      ]),
+    );
+
+    // Clear ID sends explicit null
+    fireEvent.click(screen.getByRole('button', { name: 'Limpiar' }));
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenNthCalledWith(2, 'NPF', 'npf-web-admin', {
+        stitch_project_id: null,
+      });
+    });
+  });
+
+  it.each(['ARCHITECT', 'DEVELOPER', 'VIEWER'] as const)(
+    'disables Stitch editing fail-closed for %s role',
+    async (role) => {
+      const updateSpy = vi.spyOn(projectsService, 'updateRepository');
+      vi.mocked(usersService.getMyProfile).mockResolvedValueOnce(makeProfile(role));
+      vi.mocked(projectsService.getRepositoryDetail).mockResolvedValueOnce(
+        makeDetail({
+          name: 'npf-web-admin',
+          repo_type: 'WEB',
+          stitch_project_id: '3433082274676256234',
+          stitch_project_url: 'https://stitch.withgoogle.com/projects/3433082274676256234',
+        }),
+      );
+
+      renderDetail('NPF', 'npf-web-admin');
+      await waitFor(() => {
+        expect(document.querySelector('#repo-detail-stitch-id')).toBeInTheDocument();
+      });
+      expect(document.querySelector('#repo-detail-stitch-id')).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Guardar' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Limpiar' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: /Copiar/i })).toBeEnabled();
+      expect(updateSpy).not.toHaveBeenCalled();
+    },
+  );
+
+  it('blocks Stitch editing when ARCHIVED or profile fails, and maps 403/409/422 errors preserving draft', async () => {
+    vi.mocked(usersService.getMyProfile).mockRejectedValueOnce(new Error('boom'));
+    vi.mocked(projectsService.getRepositoryDetail).mockResolvedValueOnce(
+      makeDetail({ name: 'npf-web-admin', repo_type: 'WEB' }),
+    );
+    const errView = renderDetail('NPF', 'npf-web-admin');
+    await waitFor(() => expect(document.querySelector('#repo-detail-stitch-id')).toBeDisabled());
+    expect(screen.getByText(/No se pudieron verificar tus permisos/i)).toBeInTheDocument();
+    errView.unmount();
+
+    vi.mocked(projectsService.getProject).mockResolvedValueOnce(makeProject({ status: 'ARCHIVED' }));
+    vi.mocked(usersService.getMyProfile).mockResolvedValueOnce(makeProfile('OWNER'));
+    vi.mocked(projectsService.getRepositoryDetail).mockResolvedValueOnce(
+      makeDetail({ name: 'npf-web-admin', repo_type: 'WEB' }),
+    );
+    const arcView = renderDetail('NPF', 'npf-web-admin');
+    await waitFor(() => expect(document.querySelector('#repo-detail-stitch-id')).toBeDisabled());
+    expect(
+      screen.getByText(/Proyecto archivado en modo solo lectura: no se puede editar el vínculo/i),
+    ).toBeInTheDocument();
+    arcView.unmount();
+
+    vi.mocked(projectsService.getProject).mockResolvedValue(makeProject());
+    vi.mocked(usersService.getMyProfile).mockResolvedValue(makeProfile('OWNER'));
+    vi.mocked(projectsService.getRepositoryDetail).mockResolvedValue(
+      makeDetail({ name: 'npf-web-admin', repo_type: 'WEB' }),
+    );
+    vi.spyOn(projectsService, 'updateRepository')
+      .mockRejectedValueOnce(new ApiError(403, 'FORBIDDEN', 'raw secret'))
+      .mockRejectedValueOnce(new ApiError(409, 'PROJECT_ARCHIVED_READ_ONLY', 'archived'))
+      .mockRejectedValueOnce(new ApiError(422, 'VALIDATION_ERROR', 'invalid'));
+
+    renderDetail('NPF', 'npf-web-admin');
+    const input = (await waitFor(() => {
+      const el = document.querySelector('#repo-detail-stitch-id') as HTMLInputElement | null;
+      expect(el).not.toBeNull();
+      expect(el).toBeEnabled();
+      return el!;
+    })) as HTMLInputElement;
+
+    fireEvent.change(input, { target: { value: '8842109351742091102' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText(/se requiere rol OWNER o Administrador/i)).toBeInTheDocument();
+    expect(input.value).toBe('8842109351742091102');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText(/archivado en modo solo lectura/i)).toBeInTheDocument();
+    expect(input.value).toBe('8842109351742091102');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText(/formato de stitch_project_id no es válido/i)).toBeInTheDocument();
+    expect(input.value).toBe('8842109351742091102');
   });
 });

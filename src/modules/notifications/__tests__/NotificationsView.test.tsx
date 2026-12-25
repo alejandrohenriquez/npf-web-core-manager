@@ -305,6 +305,11 @@ describe('NotificationsView and notificationUtils', () => {
     expect(resolveSafeExternalUrl('javascript:alert(1)')).toBeNull();
     expect(resolveSafeExternalUrl('data:text/html,<script>alert(1)</script>')).toBeNull();
     expect(resolveSafeExternalUrl('/relative')).toBeNull();
+    expect(resolveSafeExternalUrl('https://user:pass@example.com')).toBeNull();
+    expect(resolveSafeExternalUrl('https://@example.com')).toBeNull();
+    expect(resolveSafeExternalUrl('http://user@example.com/path')).toBeNull();
+    const longValidUrl = `https://example.com/${'a'.repeat(550)}`;
+    expect(resolveSafeExternalUrl(longValidUrl)).toBe(longValidUrl);
 
     const now = new Date(2026, 11, 24, 15, 0, 0);
     const items = makeNotificationItems();

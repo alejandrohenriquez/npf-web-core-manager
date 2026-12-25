@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../services/apiClient';
 import { changesService } from '../../../services/changesService';
@@ -109,6 +109,11 @@ function makeStory(overrides?: Partial<Story>): Story {
   };
 }
 
+const LocationProbe: React.FC = () => {
+  const location = useLocation();
+  return <div data-testid="location-probe">{`${location.pathname}${location.search}`}</div>;
+};
+
 function renderBoardView() {
   const queryClient = new QueryClient({
     defaultOptions: {
@@ -120,8 +125,19 @@ function renderBoardView() {
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
-        <BoardView projectKey="NPF" />
+      <MemoryRouter initialEntries={['/projects/NPF/kanban']}>
+        <Routes>
+          <Route
+            path="/projects/:projectKey/kanban"
+            element={
+              <>
+                <BoardView projectKey="NPF" />
+                <LocationProbe />
+              </>
+            }
+          />
+          <Route path="/projects/:projectKey/stories/:storyRef" element={<LocationProbe />} />
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -400,8 +416,8 @@ describe('BoardView', () => {
     expect(reopened.querySelector('[data-container="board-new-story-error"]')).toBeNull();
   });
 
-  it('opens StoryDetailSheet displaying resolved pipeline_stage instead of legacy status', async () => {
-    const { container } = renderBoardView();
+  it('navigates to dedicated StoryDetailView route on click, Enter, and Space without mounting StoryDetailSheet', async () => {
+    const first = renderBoardView();
 
     const card = await waitFor(() =>
       screen.getByRole('button', { name: /Abrir detalle de historia NPF-30/i }),
@@ -409,10 +425,28 @@ describe('BoardView', () => {
     fireEvent.click(card);
 
     await waitFor(() => {
-      const sheet = container.querySelector('[data-container="story-detail-sheet"]') as HTMLElement;
-      expect(sheet).not.toBeNull();
-      expect(within(sheet).getByText('PLANNING')).toBeInTheDocument();
-      expect(within(sheet).queryByText('BACKLOG')).not.toBeInTheDocument();
+      expect(screen.getByTestId('location-probe')).toHaveTextContent('/projects/NPF/stories/NPF-30');
+      expect(document.querySelector('[data-container="story-detail-sheet"]')).toBeNull();
+    });
+    first.unmount();
+
+    const second = renderBoardView();
+    const cardEnter = await waitFor(() =>
+      screen.getByRole('button', { name: /Abrir detalle de historia NPF-30/i }),
+    );
+    fireEvent.keyDown(cardEnter, { key: 'Enter' });
+    await waitFor(() => {
+      expect(screen.getByTestId('location-probe')).toHaveTextContent('/projects/NPF/stories/NPF-30');
+    });
+    second.unmount();
+
+    renderBoardView();
+    const cardSpace = await waitFor(() =>
+      screen.getByRole('button', { name: /Abrir detalle de historia NPF-30/i }),
+    );
+    fireEvent.keyDown(cardSpace, { key: ' ' });
+    await waitFor(() => {
+      expect(screen.getByTestId('location-probe')).toHaveTextContent('/projects/NPF/stories/NPF-30');
     });
   });
 });

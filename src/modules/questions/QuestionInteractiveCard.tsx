@@ -198,10 +198,7 @@ export const QuestionInteractiveCard: React.FC<QuestionInteractiveCardProps> = (
 
         {question.context && (
           <div className="rounded-lg bg-slate-50 p-3.5 border border-slate-200/80 text-xs text-slate-700">
-            <SafeMarkdownContent
-              content={question.context}
-              className="prose prose-slate prose-xs max-w-none"
-            />
+            <SafeMarkdownContent content={question.context} density="compact" />
           </div>
         )}
 

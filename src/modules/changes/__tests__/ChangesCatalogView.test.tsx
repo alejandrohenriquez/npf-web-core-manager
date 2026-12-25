@@ -240,12 +240,14 @@ describe('ChangesCatalogView', () => {
     expect(within(kpis).getByText('75%')).toBeInTheDocument();
     expect(within(kpis).getByText('3/4 repos sincronizados')).toBeInTheDocument();
 
-    // Encoded inspect link for orphan key containing colon
+    // Encoded inspect link for orphan key containing colon, without quick-preview Sheet
     const inspectLinks = screen.getAllByRole('link', { name: /Inspeccionar/i });
     expect(inspectLinks[1]).toHaveAttribute(
       'href',
       '/projects/NPF/changes/npf-web-core-manager%3Aadd-foo',
     );
+    expect(screen.queryByRole('button', { name: /Vista rápida/i })).toBeNull();
+    expect(document.querySelector('[data-container="change-inspect-sheet"]')).toBeNull();
 
     // Pagination Next
     expect(screen.getByText('1–2')).toBeInTheDocument();

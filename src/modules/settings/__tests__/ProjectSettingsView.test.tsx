@@ -12,6 +12,7 @@ import {
   AuthTokenResponse,
   Project,
   ProjectDashboardResponse,
+  ProjectRepository,
   ProjectRole,
   ProjectSettingsResponse,
   UserProfileResponse,
@@ -176,16 +177,58 @@ function renderSettingsRoute(initialEntry = '/projects/NPF/settings') {
   return { ...result, queryClient, invalidateSpy };
 }
 
+function makeDefaultRepositories(): ProjectRepository[] {
+  return [
+    {
+      id: 'repo-web-admin',
+      project_id: 'proj-1',
+      name: 'npf-web-admin',
+      repo_type: 'WEB',
+      stitch_project_id: '3433082274676256234',
+      stitch_project_url: 'https://stitch.withgoogle.com/projects/3433082274676256234',
+      specs_count: 2,
+      specs_inventory: [],
+      created_at: '2026-12-01T10:00:00Z',
+    },
+    {
+      id: 'repo-web-portal',
+      project_id: 'proj-1',
+      name: 'npf-web-portal',
+      repo_type: 'WEB',
+      stitch_project_id: null,
+      stitch_project_url: null,
+      specs_count: 1,
+      specs_inventory: [],
+      created_at: '2026-12-01T10:00:00Z',
+    },
+    {
+      id: 'repo-svc-core',
+      project_id: 'proj-1',
+      name: 'npf-svc-core-manager',
+      repo_type: 'SERVICE',
+      stitch_project_id: null,
+      stitch_project_url: null,
+      specs_count: 5,
+      specs_inventory: [],
+      created_at: '2026-12-01T10:00:00Z',
+    },
+  ];
+}
+
 function mockStandardRoutes(opts?: {
   profile?: UserProfileResponse;
   project?: Project;
   settings?: ProjectSettingsResponse;
+  repositories?: ProjectRepository[];
   onPatchSettings?: (body: Record<string, unknown>) => Response | Promise<Response>;
   onPatchProject?: (body: Record<string, unknown>) => Response | Promise<Response>;
+  onPatchRepository?: (repoRef: string, body: Record<string, unknown>) => Response | Promise<Response>;
+  onGetRepositories?: () => Response | Promise<Response>;
   onTestTelegram?: () => Response | Promise<Response>;
 }) {
   let currentProject = opts?.project ?? makeProject();
   let currentSettings = opts?.settings ?? makeSettings();
+  let currentRepositories = opts?.repositories ?? makeDefaultRepositories();
   const profile = opts?.profile ?? makeProfile();
 
   return vi.fn().mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -200,6 +243,39 @@ function mockStandardRoutes(opts?: {
     }
     if (url.includes('/projects/NPF/dashboard')) {
       return new Response(JSON.stringify(makeDashboard()), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (url.includes('/projects/NPF/repositories/') && method === 'PATCH') {
+      const repoRef = decodeURIComponent(url.split('/projects/NPF/repositories/')[1]);
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      if (opts?.onPatchRepository) {
+        return opts.onPatchRepository(repoRef, body);
+      }
+      currentRepositories = currentRepositories.map((repo) => {
+        if (repo.name !== repoRef && repo.id !== repoRef) return repo;
+        const nextId =
+          'stitch_project_id' in body
+            ? (body.stitch_project_id as string | null)
+            : repo.stitch_project_id;
+        return {
+          ...repo,
+          stitch_project_id: nextId,
+          stitch_project_url: nextId ? `https://stitch.withgoogle.com/projects/${nextId}` : null,
+        };
+      });
+      const updated = currentRepositories.find((r) => r.name === repoRef || r.id === repoRef);
+      return new Response(JSON.stringify(updated ?? {}), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (url.endsWith('/projects/NPF/repositories')) {
+      if (opts?.onGetRepositories) {
+        return opts.onGetRepositories();
+      }
+      return new Response(JSON.stringify(currentRepositories), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -360,6 +436,7 @@ describe('ProjectSettingsView', () => {
       'settings-header',
       'settings-nav',
       'settings-general-card',
+      'settings-stitch-repositories-card',
       'settings-github-card',
       'settings-openspec-card',
       'settings-webhooks-card',
@@ -983,5 +1060,202 @@ describe('ProjectSettingsView', () => {
       'Modo de aprobación de artefactos',
     )) as HTMLSelectElement;
     expect(fallbackSelect.value).toBe('REVIEWER_AGENT');
+  });
+
+  it('manages per-repository Stitch links in settings-stitch-repositories-card preserving legacy #proj-stitch', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    const fetchMock = mockStandardRoutes({
+      project: makeProject({
+        stitch_project_url: 'https://stitch.withgoogle.com/projects/17060361252442863318',
+      }),
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    const { container } = renderSettingsRoute();
+    const stitchCard = await waitFor(() => {
+      const el = container.querySelector('[data-container="settings-stitch-repositories-card"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+
+    // Shows linked/unlinked WEB repos, omits SERVICE without Stitch
+    expect(await within(stitchCard).findByText('npf-web-admin')).toBeInTheDocument();
+    expect(within(stitchCard).getByText('npf-web-portal')).toBeInTheDocument();
+    expect(within(stitchCard).queryByText('npf-svc-core-manager')).not.toBeInTheDocument();
+    expect(within(stitchCard).getByText('1 de 2 apps WEB vinculadas')).toBeInTheDocument();
+    expect(within(stitchCard).getByText(/projects\.stitch_project_url/)).toBeInTheDocument();
+
+    // Safe Abrir link does not collide with legacy "Abrir en Stitch" in settings-general-card
+    const generalCard = container.querySelector('[data-container="settings-general-card"]') as HTMLElement;
+    expect(within(generalCard).getByRole('link', { name: 'Abrir en Stitch' })).toHaveAttribute(
+      'href',
+      'https://stitch.withgoogle.com/projects/17060361252442863318',
+    );
+    expect(
+      within(stitchCard).getByRole('link', { name: 'Abrir npf-web-admin en Stitch' }),
+    ).toHaveAttribute('rel', 'noopener noreferrer');
+
+    // Copy ID
+    await user.click(within(stitchCard).getByRole('button', { name: 'Copiar Stitch ID de npf-web-admin' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('3433082274676256234'));
+
+    // Link unlinked portal repo
+    const portalInput = within(stitchCard).getByLabelText('Stitch Project ID de npf-web-portal');
+    fireEvent.change(portalInput, { target: { value: 'projects/8842109351742091102' } });
+    await user.click(within(stitchCard).getByRole('button', { name: 'Vincular' }));
+    await waitFor(() => {
+      expect(within(stitchCard).getByText('2 de 2 apps WEB vinculadas')).toBeInTheDocument();
+    });
+    const linkCall = fetchMock.mock.calls.find(
+      ([u, i]) => String(u).endsWith('/projects/NPF/repositories/npf-web-portal') && i?.method === 'PATCH',
+    );
+    expect(JSON.parse(String(linkCall![1]?.body))).toEqual({
+      stitch_project_id: '8842109351742091102',
+    });
+
+    // Unlink admin repo sends explicit null
+    await user.click(within(stitchCard).getAllByRole('button', { name: 'Desvincular' })[0]);
+    await waitFor(() => {
+      expect(within(stitchCard).getByText('1 de 2 apps WEB vinculadas')).toBeInTheDocument();
+    });
+    const unlinkCall = fetchMock.mock.calls.find(
+      ([u, i]) => String(u).endsWith('/projects/NPF/repositories/npf-web-admin') && i?.method === 'PATCH',
+    );
+    expect(JSON.parse(String(unlinkCall![1]?.body))).toEqual({
+      stitch_project_id: null,
+    });
+  });
+
+  it('blocks settings-stitch-repositories-card for ARCHIVED and non-OWNER and handles empty/error repository states', async () => {
+    // 1. ARCHIVED project blocks Stitch editing even for OWNER (0 PATCH)
+    const archivedFetch = mockStandardRoutes({
+      project: makeProject({ status: 'ARCHIVED' }),
+      profile: makeProfile({ role: 'OWNER' }),
+    });
+    globalThis.fetch = archivedFetch as typeof fetch;
+    const v1 = renderSettingsRoute();
+    const card1 = (await waitFor(() => {
+      const el = v1.container.querySelector('[data-container="settings-stitch-repositories-card"]');
+      expect(el).not.toBeNull();
+      return el!;
+    })) as HTMLElement;
+    expect(await within(card1).findByLabelText('Stitch Project ID de npf-web-admin')).toBeDisabled();
+    expect(within(card1).getByLabelText('Stitch Project ID de npf-web-portal')).toBeDisabled();
+    expect(within(card1).getByRole('button', { name: 'Guardar' })).toBeDisabled();
+    expect(within(card1).getByRole('button', { name: 'Vincular' })).toBeDisabled();
+    expect(within(card1).getByRole('button', { name: 'Desvincular' })).toBeDisabled();
+    expect(within(card1).getByText(/Proyecto archivado en modo solo lectura/i)).toBeInTheDocument();
+    expect(archivedFetch.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+    v1.unmount();
+
+    // 1b. Non-OWNER role (DEVELOPER, non-admin) on ACTIVE project fails closed (0 PATCH)
+    const nonOwnerFetch = mockStandardRoutes({
+      project: makeProject({ status: 'ACTIVE' }),
+      profile: makeProfile({ role: 'DEVELOPER', isAdmin: false }),
+    });
+    globalThis.fetch = nonOwnerFetch as typeof fetch;
+    const vNonOwner = renderSettingsRoute();
+    const cardNonOwner = (await waitFor(() => {
+      const el = vNonOwner.container.querySelector(
+        '[data-container="settings-stitch-repositories-card"]',
+      );
+      expect(el).not.toBeNull();
+      return el!;
+    })) as HTMLElement;
+    expect(
+      await within(cardNonOwner).findByLabelText('Stitch Project ID de npf-web-admin'),
+    ).toBeDisabled();
+    expect(within(cardNonOwner).getByLabelText('Stitch Project ID de npf-web-portal')).toBeDisabled();
+    expect(within(cardNonOwner).getByRole('button', { name: 'Guardar' })).toBeDisabled();
+    expect(within(cardNonOwner).getByRole('button', { name: 'Vincular' })).toBeDisabled();
+    expect(within(cardNonOwner).getByRole('button', { name: 'Desvincular' })).toBeDisabled();
+    fireEvent.click(within(cardNonOwner).getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(within(cardNonOwner).getByRole('button', { name: 'Vincular' }));
+    fireEvent.click(within(cardNonOwner).getByRole('button', { name: 'Desvincular' }));
+    expect(nonOwnerFetch.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+    vNonOwner.unmount();
+
+    // 1c. GET /api/v1/users/me failure fails closed (0 PATCH)
+    const profileErrFetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/users/me')) {
+        return new Response(JSON.stringify({ code: 'INTERNAL_ERROR', message: 'fail' }), {
+          status: 500,
+        });
+      }
+      if (url.endsWith('/projects/NPF/repositories')) {
+        return new Response(JSON.stringify(makeDefaultRepositories()), { status: 200 });
+      }
+      if (url.endsWith('/projects/NPF/settings')) {
+        return new Response(JSON.stringify(makeSettings()), { status: 200 });
+      }
+      return new Response(JSON.stringify(makeProject({ status: 'ACTIVE' })), { status: 200 });
+    });
+    globalThis.fetch = profileErrFetch as typeof fetch;
+    const vProfileErr = renderSettingsRoute();
+    const cardProfileErr = (await waitFor(() => {
+      const el = vProfileErr.container.querySelector(
+        '[data-container="settings-stitch-repositories-card"]',
+      );
+      expect(el).not.toBeNull();
+      return el!;
+    })) as HTMLElement;
+    expect(
+      await within(cardProfileErr).findByLabelText('Stitch Project ID de npf-web-admin'),
+    ).toBeDisabled();
+    expect(
+      within(cardProfileErr).getByLabelText('Stitch Project ID de npf-web-portal'),
+    ).toBeDisabled();
+    expect(within(cardProfileErr).getByRole('button', { name: 'Guardar' })).toBeDisabled();
+    expect(within(cardProfileErr).getByRole('button', { name: 'Vincular' })).toBeDisabled();
+    expect(within(cardProfileErr).getByRole('button', { name: 'Desvincular' })).toBeDisabled();
+    fireEvent.click(within(cardProfileErr).getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(within(cardProfileErr).getByRole('button', { name: 'Vincular' }));
+    fireEvent.click(within(cardProfileErr).getByRole('button', { name: 'Desvincular' }));
+    expect(profileErrFetch.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+    vProfileErr.unmount();
+
+    // 2. Empty state when 0 WEB/Stitch repos
+    globalThis.fetch = mockStandardRoutes({
+      repositories: [makeDefaultRepositories()[2]],
+    }) as typeof fetch;
+    const v2 = renderSettingsRoute();
+    const card2 = (await waitFor(() => {
+      const el = v2.container.querySelector('[data-container="settings-stitch-repositories-card"]');
+      expect(el).not.toBeNull();
+      return el!;
+    })) as HTMLElement;
+    expect(
+      await within(card2).findByText(/No hay repositorios WEB ni con vínculo Stitch registrados/i),
+    ).toBeInTheDocument();
+    expect(within(card2).getByRole('link', { name: /Ir al Mapa de Repositorios/i })).toHaveAttribute(
+      'href',
+      '/projects/NPF/repositories',
+    );
+    v2.unmount();
+
+    // 3. Error state with Reintentar
+    let failRepos = true;
+    globalThis.fetch = mockStandardRoutes({
+      onGetRepositories: () =>
+        failRepos
+          ? new Response(JSON.stringify({ code: 'INTERNAL_ERROR', message: 'boom' }), { status: 500 })
+          : new Response(JSON.stringify(makeDefaultRepositories()), { status: 200 }),
+    }) as typeof fetch;
+    const v3 = renderSettingsRoute();
+    const card3 = (await waitFor(() => {
+      const el = v3.container.querySelector('[data-container="settings-stitch-repositories-card"]');
+      expect(el).not.toBeNull();
+      return el!;
+    })) as HTMLElement;
+    expect(await within(card3).findByRole('alert')).toHaveTextContent(/No se pudo cargar/i);
+    failRepos = false;
+    fireEvent.click(within(card3).getByRole('button', { name: 'Reintentar' }));
+    expect(await within(card3).findByText('npf-web-admin')).toBeInTheDocument();
   });
 });

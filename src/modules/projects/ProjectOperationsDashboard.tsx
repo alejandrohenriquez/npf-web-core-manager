@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
   Activity,
   AlertTriangle,
@@ -13,11 +13,9 @@ import {
   BookOpen,
   Bot,
   CheckCircle2,
-  CheckSquare,
   ChevronDown,
   ChevronRight,
   Clock,
-  FileText,
   FolderGit2,
   GitBranch,
   HelpCircle,
@@ -33,12 +31,15 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useProjectDashboardQuery } from '../../hooks/useProjectDashboardQuery';
-import { useUserProfileQuery } from '../../hooks/useUserProfileQuery';
 import { useRealtimeEvents } from '../realtime/RealtimeEventsContext';
-import { changesService } from '../../services/changesService';
 import { projectsService } from '../../services/projectsService';
-import { storiesService } from '../../services/storiesService';
-import { canReviewArtifactsForProject } from '../changes/changeFormatters';
+import {
+  getChangeInspectPath,
+  getStoryDetailPath,
+  resolveArtifactPanelStage,
+} from '../changes/changeFormatters';
+import { ConstitutionReferenceProvider } from '../constitution/ConstitutionReferenceProvider';
+import { InlineReferenceText } from '../openspec/InlineReferenceText';
 import {
   buildPhaseDistribution,
   CockpitPendingGroupingMode,
@@ -56,19 +57,12 @@ import {
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
-import { Sheet } from '../../components/ui/sheet';
-import { StoryDetailSheet } from '../stories/StoryDetailSheet';
-import { StoryTaskReadOnlyList } from '../stories/StoryTaskReadOnlyList';
-import { OpenSpecArtifactGraph, OpenSpecStageKey } from '../openspec/OpenSpecArtifactGraph';
-import { OpenSpecArtifactReadOnlyViewer } from '../openspec/OpenSpecArtifactReadOnlyViewer';
 import {
-  Change,
   DashboardActiveChangeHealth,
   DashboardCompletedChangeItem,
   DashboardCompletedStoryItem,
   DashboardReviewItem,
   DashboardThroughputBucket,
-  Story,
 } from '../../types';
 
 interface ProjectOperationsDashboardProps {
@@ -234,9 +228,18 @@ function getTrendBadgeClass(direction: 'UP' | 'DOWN' | 'FLAT'): string {
 export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProps> = ({
   projectKey,
 }) => {
-  const queryClient = useQueryClient();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const storyQueryParam = searchParams.get('story')?.trim() || null;
+  const [searchParams] = useSearchParams();
+  const storyQueryParam = searchParams.get('story')?.trim();
+  if (storyQueryParam) {
+    return <Navigate to={getStoryDetailPath(projectKey, storyQueryParam)} replace />;
+  }
+  return <ProjectOperationsDashboardContent projectKey={projectKey} />;
+};
+
+const ProjectOperationsDashboardContent: React.FC<ProjectOperationsDashboardProps> = ({
+  projectKey,
+}) => {
+  const navigate = useNavigate();
   const encodedProjectKey = encodeURIComponent(projectKey);
 
   const { connectionState } = useRealtimeEvents();
@@ -249,16 +252,11 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
     error,
     refetch,
   } = useProjectDashboardQuery(projectKey, 30);
-  const profileQuery = useUserProfileQuery();
   const projectQuery = useQuery({
     queryKey: ['project', projectKey],
     queryFn: () => projectsService.getProject(projectKey),
     enabled: Boolean(projectKey),
   });
-  const isArchived = projectQuery.data?.status === 'ARCHIVED';
-  const canReviewArtifacts =
-    !profileQuery.isLoading &&
-    canReviewArtifactsForProject(profileQuery.data, profileQuery.isError, projectKey);
 
   const [progressUnit, setProgressUnit] = useState<ProgressUnit>('STORIES');
   const [throughputWindow, setThroughputWindow] = useState<CockpitThroughputWindow>('24H');
@@ -273,26 +271,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
   const [closuresTab, setClosuresTab] = useState<ClosuresTab>('STORIES');
   const [expandedBatches, setExpandedBatches] = useState<Record<string, boolean>>({});
 
-  const [selectedStoryKey, setSelectedStoryKey] = useState<string | null>(storyQueryParam);
-  const [inspectedChangeRef, setInspectedChangeRef] = useState<string | null>(null);
-  const [inspectTab, setInspectTab] = useState<'tasks' | 'artifacts'>('tasks');
-  const [selectedArtifactPath, setSelectedArtifactPath] = useState<string>('');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-
-  useEffect(() => {
-    if (storyQueryParam) {
-      setSelectedStoryKey(storyQueryParam);
-    }
-  }, [storyQueryParam]);
-
-  const handleCloseStorySheet = () => {
-    setSelectedStoryKey(null);
-    if (searchParams.has('story')) {
-      const next = new URLSearchParams(searchParams);
-      next.delete('story');
-      setSearchParams(next, { replace: true });
-    }
-  };
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -306,20 +285,6 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
       setTrayTab('HUMAN');
     }
   }, [humanTotal]);
-
-  const { data: selectedStoryDetail } = useQuery({
-    queryKey: ['story', selectedStoryKey],
-    queryFn: () => (selectedStoryKey ? storiesService.getStory(selectedStoryKey) : null),
-    enabled: !!selectedStoryKey,
-    refetchInterval: 4000,
-  });
-
-  const { data: inspectedChangeDetail } = useQuery<Change | null>({
-    queryKey: ['change_detail', inspectedChangeRef],
-    queryFn: () => (inspectedChangeRef ? changesService.getChange(inspectedChangeRef) : null),
-    enabled: !!inspectedChangeRef,
-    refetchInterval: 4000,
-  });
 
   const executionQueue = dashboard?.execution_queue || [];
   const humanItems = dashboard?.human_attention?.items || [];
@@ -359,63 +324,16 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
     [dashboard?.recent_completed_changes],
   );
 
-  const openChangeDrawer = (
-    changeRef: string,
-    tab: 'tasks' | 'artifacts' = 'tasks',
-    artifactPath = '',
+  const navigateToChange = (
+    changeRef: { id?: string | null; key?: string | null },
+    options?: { panel?: 'proposal' | 'specs' | 'design' | 'tasks'; artifact?: string },
   ) => {
-    setInspectedChangeRef(changeRef);
-    setInspectTab(tab);
-    setSelectedArtifactPath(artifactPath);
+    const id = changeRef.id || changeRef.key || '';
+    navigate(getChangeInspectPath(projectKey, { id, key: changeRef.key || undefined }, options));
   };
 
-  const handleSelectStageFromGraph = (stage: OpenSpecStageKey) => {
-    const arts = inspectedChangeDetail?.artifacts || [];
-    let target = arts[0]?.rel_path || '';
-    if (stage === 'proposal') {
-      target = arts.find((a) => a.rel_path.includes('proposal.md'))?.rel_path || target;
-    } else if (stage === 'specs') {
-      target =
-        arts.find((a) => a.rel_path.startsWith('specs/') || a.rel_path.includes('spec.md'))
-          ?.rel_path || target;
-    } else if (stage === 'design') {
-      target = arts.find((a) => a.rel_path.includes('design.md'))?.rel_path || target;
-    } else if (stage === 'tasks') {
-      target = arts.find((a) => a.rel_path.includes('tasks.md'))?.rel_path || target;
-    }
-    if (target) {
-      setSelectedArtifactPath(target);
-    }
-    setInspectTab('artifacts');
-  };
-
-  const invalidateReviewQueries = async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['change_detail'] }),
-      queryClient.invalidateQueries({ queryKey: ['changes', projectKey] }),
-      queryClient.invalidateQueries({ queryKey: ['story'] }),
-      queryClient.invalidateQueries({ queryKey: ['stories', projectKey] }),
-      queryClient.invalidateQueries({ queryKey: ['project_dashboard', projectKey] }),
-    ]);
-  };
-
-  const handleApproveInspectedArtifact = async (artifactId: string) => {
-    if (!inspectedChangeDetail) return;
-    await changesService.approveArtifact(
-      inspectedChangeDetail.key || inspectedChangeDetail.id,
-      artifactId,
-    );
-    await invalidateReviewQueries();
-  };
-
-  const handleRequestInspectedArtifactChanges = async (artifactId: string, reason: string) => {
-    if (!inspectedChangeDetail) return;
-    await changesService.requestArtifactChanges(
-      inspectedChangeDetail.key || inspectedChangeDetail.id,
-      artifactId,
-      { reason },
-    );
-    await invalidateReviewQueries();
+  const navigateToStory = (storyKey: string) => {
+    navigate(getStoryDetailPath(projectKey, storyKey));
   };
 
   const toggleGroupCollapsed = (groupId: string) => {
@@ -694,11 +612,16 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
         type="button"
         onClick={() => {
           if (item.kind === 'ARTIFACT_APPROVAL' && rowTargetChange) {
-            openChangeDrawer(rowTargetChange, 'artifacts', item.artifact_rel_path || '');
+            const artifactPath = item.artifact_rel_path?.trim() || undefined;
+            const panel = resolveArtifactPanelStage(artifactPath);
+            navigateToChange(
+              { id: item.change_id, key: item.change_key },
+              { panel, artifact: artifactPath },
+            );
           } else if (rowTargetChange && item.kind !== 'PENDING_DEPENDENCY') {
-            openChangeDrawer(rowTargetChange, 'tasks');
+            navigateToChange({ id: item.change_id, key: item.change_key });
           } else if (item.story_key) {
-            setSelectedStoryKey(item.story_key);
+            navigateToStory(item.story_key);
           }
         }}
         className="w-full text-left flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-slate-50 transition"
@@ -739,6 +662,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
   };
 
   return (
+    <ConstitutionReferenceProvider projectKey={projectKey}>
     <div data-container="cockpit-view" className="flex flex-col gap-4 pb-8 min-w-0">
       {/* Contextual Cockpit Header */}
       <div
@@ -1637,13 +1561,10 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                     size="sm"
                     className="text-xs h-8 bg-white whitespace-nowrap"
                     onClick={() =>
-                      openChangeDrawer(
-                        selectedNext?.change_key ||
-                          selectedNext?.change_id ||
-                          activeHealth?.change_key ||
-                          activeHealth!.change_id,
-                        'tasks',
-                      )
+                      navigateToChange({
+                        id: selectedNext?.change_id || activeHealth?.change_id,
+                        key: selectedNext?.change_key || activeHealth?.change_key,
+                      })
                     }
                   >
                     Ver Change
@@ -1653,11 +1574,12 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                       variant="primary"
                       size="sm"
                       className="text-xs h-8 whitespace-nowrap"
-                      onClick={() =>
-                        setSelectedStoryKey(
-                          selectedNext?.story_key || activeHealth?.story_key || null,
-                        )
-                      }
+                      onClick={() => {
+                        const targetStory = selectedNext?.story_key || activeHealth?.story_key;
+                        if (targetStory) {
+                          navigateToStory(targetStory);
+                        }
+                      }}
                     >
                       Ver Story
                     </Button>
@@ -1725,7 +1647,9 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                         <button
                           key={ch.change_id}
                           type="button"
-                          onClick={() => openChangeDrawer(ch.change_key || ch.change_id, 'tasks')}
+                          onClick={() =>
+                            navigateToChange({ id: ch.change_id, key: ch.change_key })
+                          }
                           className="text-left flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white/90 hover:bg-indigo-50/50 hover:border-indigo-200 px-2.5 py-1.5 transition min-w-0"
                         >
                           <div className="min-w-0 space-y-0.5">
@@ -1975,11 +1899,19 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                         {group.items.map((st) => {
                           const stateMeta = getExecutionStateMeta(st.execution_state);
                           return (
-                            <button
+                            <div
                               key={st.id}
-                              type="button"
-                              onClick={() => setSelectedStoryKey(st.key)}
-                              className={`w-full text-left px-4 py-2.5 hover:bg-slate-50 transition space-y-1 ${
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => navigateToStory(st.key)}
+                              onKeyDown={(event) => {
+                                if (event.target !== event.currentTarget) return;
+                                if (event.key === 'Enter' || event.key === ' ') {
+                                  event.preventDefault();
+                                  navigateToStory(st.key);
+                                }
+                              }}
+                              className={`w-full text-left px-4 py-2.5 hover:bg-slate-50 transition space-y-1 cursor-pointer focus:outline-none focus:ring-2 focus:ring-inset focus:ring-indigo-500 ${
                                 st.is_next_work ? 'bg-indigo-50/40' : ''
                               }`}
                             >
@@ -2019,7 +1951,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                               </div>
 
                               <p className="text-xs font-medium text-slate-900 truncate">
-                                {st.title}
+                                <InlineReferenceText text={st.title} />
                               </p>
 
                               <div className="flex items-center flex-wrap gap-2 text-[11px] text-slate-500">
@@ -2032,7 +1964,9 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                                       className="w-1.5 h-1.5 rounded-full shrink-0"
                                       style={{ backgroundColor: st.epic.color || '#6366f1' }}
                                     />
-                                    <span className="truncate">{st.epic.title}</span>
+                                    <span className="truncate">
+                                      <InlineReferenceText text={st.epic.title} />
+                                    </span>
                                   </span>
                                 )}
                                 {st.pending_dependency_keys.length > 0 && (
@@ -2048,7 +1982,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                                   </span>
                                 )}
                               </div>
-                            </button>
+                            </div>
                           );
                         })}
                       </div>
@@ -2140,24 +2074,32 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                             {entry.items.map((st: DashboardCompletedStoryItem) => {
                               const itemTs = formatFinishTimestamp(st.finished_at);
                               return (
-                                <button
+                                <div
                                   key={st.id}
-                                  type="button"
-                                  onClick={() => setSelectedStoryKey(st.key)}
-                                  className="w-full text-left px-4 py-2 hover:bg-slate-50 transition flex items-center justify-between gap-2"
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={() => navigateToStory(st.key)}
+                                  onKeyDown={(event) => {
+                                    if (event.target !== event.currentTarget) return;
+                                    if (event.key === 'Enter' || event.key === ' ') {
+                                      event.preventDefault();
+                                      navigateToStory(st.key);
+                                    }
+                                  }}
+                                  className="w-full text-left px-4 py-2 hover:bg-slate-50 transition flex items-center justify-between gap-2 cursor-pointer focus:outline-none focus:ring-2 focus:ring-inset focus:ring-indigo-500"
                                 >
                                   <div className="flex items-center gap-2 min-w-0">
                                     <span className="font-mono text-[11px] font-bold text-emerald-700 shrink-0">
                                       {st.key}
                                     </span>
                                     <span className="text-xs text-slate-800 truncate">
-                                      {st.title}
+                                      <InlineReferenceText text={st.title} />
                                     </span>
                                   </div>
                                   <span className="text-[10px] font-mono text-slate-500 shrink-0">
                                     {st.tasks_total} tareas · {itemTs.absolute}
                                   </span>
-                                </button>
+                                </div>
                               );
                             })}
                           </div>
@@ -2170,11 +2112,19 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                   const ts = formatFinishTimestamp(st.finished_at);
                   const isHeavy = st.tasks_total >= 50;
                   return (
-                    <button
+                    <div
                       key={st.id}
-                      type="button"
-                      onClick={() => setSelectedStoryKey(st.key)}
-                      className="w-full text-left px-4 py-2.5 hover:bg-slate-50 transition space-y-0.5"
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => navigateToStory(st.key)}
+                      onKeyDown={(event) => {
+                        if (event.target !== event.currentTarget) return;
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          navigateToStory(st.key);
+                        }
+                      }}
+                      className="w-full text-left px-4 py-2.5 hover:bg-slate-50 transition space-y-0.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-inset focus:ring-indigo-500"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center space-x-2 min-w-0">
@@ -2182,7 +2132,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                             {st.key}
                           </span>
                           <span className="text-xs font-semibold text-slate-900 truncate">
-                            {st.title}
+                            <InlineReferenceText text={st.title} />
                           </span>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
@@ -2204,7 +2154,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                         {st.tasks_completed}/{st.tasks_total} completadas · {ts.relative}
                         {st.is_estimated_time ? ' (aprox.)' : ''}
                       </div>
-                    </button>
+                    </div>
                   );
                 })
               )
@@ -2250,7 +2200,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                               <button
                                 key={ch.id}
                                 type="button"
-                                onClick={() => openChangeDrawer(ch.key || ch.id, 'tasks')}
+                                onClick={() => navigateToChange({ id: ch.id, key: ch.key })}
                                 className="w-full text-left px-4 py-2 hover:bg-slate-50 transition flex items-center justify-between gap-2"
                               >
                                 <div className="flex items-center gap-2 min-w-0">
@@ -2278,7 +2228,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
                   <button
                     key={ch.id}
                     type="button"
-                    onClick={() => openChangeDrawer(ch.key || ch.id, 'tasks')}
+                    onClick={() => navigateToChange({ id: ch.id, key: ch.key })}
                     className="w-full text-left px-4 py-2.5 hover:bg-slate-50 transition space-y-1"
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -2319,95 +2269,7 @@ export const ProjectOperationsDashboard: React.FC<ProjectOperationsDashboardProp
           </div>
         </Card>
       </div>
-
-      {/* Story Detail Drawer */}
-      <StoryDetailSheet
-        open={!!selectedStoryKey}
-        onClose={handleCloseStorySheet}
-        story={(selectedStoryDetail as Story | null) || null}
-        projectKey={projectKey}
-        canReviewArtifacts={canReviewArtifacts}
-        isArchived={isArchived}
-      />
-
-      {/* Change Detail & Artifact Approval Drawer */}
-      <Sheet
-        open={!!inspectedChangeRef && !!inspectedChangeDetail}
-        onClose={() => setInspectedChangeRef(null)}
-        containerName="change-inspect-sheet"
-        title={
-          inspectedChangeDetail
-            ? `${inspectedChangeDetail.key ? inspectedChangeDetail.key + ' — ' : ''}${
-                inspectedChangeDetail.change_slug
-              }`
-            : 'Detalle del Change'
-        }
-      >
-        {inspectedChangeDetail && (
-          <div className="space-y-5">
-            <OpenSpecArtifactGraph
-              artifactStatus={inspectedChangeDetail.artifact_status || {}}
-              skipSpecs={inspectedChangeDetail.skip_specs}
-              onSelectStage={handleSelectStageFromGraph}
-            />
-
-            <div className="flex border-b border-slate-200 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => setInspectTab('tasks')}
-                className={`px-4 py-2.5 border-b-2 transition flex items-center space-x-1.5 ${
-                  inspectTab === 'tasks'
-                    ? 'border-indigo-600 text-indigo-600'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                <CheckSquare className="w-3.5 h-3.5" />
-                <span>
-                  Tareas & OpenSpec ({inspectedChangeDetail.tasks_completed}/
-                  {inspectedChangeDetail.tasks_total})
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setInspectTab('artifacts')}
-                className={`px-4 py-2.5 border-b-2 transition flex items-center space-x-1.5 ${
-                  inspectTab === 'artifacts'
-                    ? 'border-indigo-600 text-indigo-600'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                <FileText className="w-3.5 h-3.5" />
-                <span>
-                  Visor de Artefactos OpenSpec ({inspectedChangeDetail.artifacts?.length || 0})
-                </span>
-              </button>
-            </div>
-
-            {inspectTab === 'tasks' ? (
-              <StoryTaskReadOnlyList
-                tasks={inspectedChangeDetail.tasks || []}
-                artifacts={inspectedChangeDetail.artifacts || []}
-                change={inspectedChangeDetail}
-                syncedAt={inspectedChangeDetail.synced_at}
-                onOpenArtifactInTab={(relPath) => {
-                  setSelectedArtifactPath(relPath);
-                  setInspectTab('artifacts');
-                }}
-              />
-            ) : (
-              <OpenSpecArtifactReadOnlyViewer
-                artifacts={inspectedChangeDetail.artifacts || []}
-                onApproveArtifact={handleApproveInspectedArtifact}
-                onRequestChanges={handleRequestInspectedArtifactChanges}
-                canReviewArtifacts={canReviewArtifacts}
-                isArchived={isArchived}
-                selectedPath={selectedArtifactPath}
-                onSelectPathChange={setSelectedArtifactPath}
-              />
-            )}
-          </div>
-        )}
-      </Sheet>
     </div>
+    </ConstitutionReferenceProvider>
   );
 };

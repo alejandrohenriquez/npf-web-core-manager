@@ -212,4 +212,47 @@ describe('projectsService repository and GitHub sync methods', () => {
     expect(init?.method).toBe('POST');
     expect(JSON.parse(String(init?.body))).toEqual({ include_packages: true });
   });
+
+  it('patches repository respecting model_fields_set (omitted vs string vs null) and encodes refs', async () => {
+    const updated = makeRepo({
+      name: 'org/npf-web-admin',
+      repo_type: 'WEB',
+      stitch_project_id: '3433082274676256234',
+      stitch_project_url: 'https://stitch.withgoogle.com/projects/3433082274676256234',
+    });
+    const fetchMock = vi.fn().mockImplementation(async () =>
+      new Response(JSON.stringify(updated), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    const res1 = await projectsService.updateRepository('NPF/team', 'org/npf-web-admin', {
+      stitch_project_id: '3433082274676256234',
+    });
+    expect(res1).toEqual(updated);
+    const [url1, init1] = fetchMock.mock.calls[0];
+    expect(new URL(String(url1)).pathname).toBe(
+      '/api/v1/projects/NPF%2Fteam/repositories/org%2Fnpf-web-admin',
+    );
+    expect(init1?.method).toBe('PATCH');
+    expect(JSON.parse(String(init1?.body))).toEqual({
+      stitch_project_id: '3433082274676256234',
+    });
+
+    await projectsService.updateRepository('NPF', 'npf-web-admin', {
+      stitch_project_id: null,
+    });
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({
+      stitch_project_id: null,
+    });
+
+    await projectsService.updateRepository('NPF', 'npf-web-admin', {
+      exclude_from_graph: true,
+    });
+    const thirdBody = JSON.parse(String(fetchMock.mock.calls[2][1]?.body)) as Record<string, unknown>;
+    expect(thirdBody).toEqual({ exclude_from_graph: true });
+    expect(thirdBody).not.toHaveProperty('stitch_project_id');
+  });
 });

@@ -34,9 +34,15 @@ export function resolveSafeExternalUrl(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
+  if (/^https?:\/\/[^/?#]*@/i.test(trimmed)) return null;
   try {
     const parsed = new URL(trimmed);
-    if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.hostname) {
+    if (
+      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+      Boolean(parsed.hostname) &&
+      parsed.username === '' &&
+      parsed.password === ''
+    ) {
       return parsed.toString();
     }
     return null;

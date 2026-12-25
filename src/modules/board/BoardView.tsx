@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
@@ -21,7 +21,8 @@ import { useUserProfileQuery } from '../../hooks/useUserProfileQuery';
 import { projectsService } from '../../services/projectsService';
 import { DEFAULT_BOARD_STORIES_LIMIT, storiesService } from '../../services/storiesService';
 import { StoriesListParams, Story, StoryPriority } from '../../types';
-import { StoryDetailSheet } from '../stories/StoryDetailSheet';
+import { getStoryDetailPath } from '../changes/changeFormatters';
+import { ConstitutionReferenceProvider } from '../constitution/ConstitutionReferenceProvider';
 import { BoardFilterToolbar } from './BoardFilterToolbar';
 import { BoardKanbanView } from './BoardKanbanView';
 import {
@@ -40,6 +41,7 @@ export interface BoardViewProps {
 }
 
 export const BoardView: React.FC<BoardViewProps> = ({ projectKey }) => {
+  const navigate = useNavigate();
   const encodedProjectKey = encodeURIComponent(projectKey);
   const queryClient = useQueryClient();
 
@@ -53,8 +55,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ projectKey }) => {
   const [debouncedExternalRef, setDebouncedExternalRef] = useState('');
   const [hasOpenQuestionsOnly, setHasOpenQuestionsOnly] = useState(false);
 
-  // Sheet & Dialog states
-  const [selectedStory, setSelectedStory] = useState<Story | null>(null);
+  // Dialog states
   const [isNewStoryOpen, setIsNewStoryOpen] = useState(false);
 
   // Form states for new story
@@ -436,18 +437,13 @@ export const BoardView: React.FC<BoardViewProps> = ({ projectKey }) => {
           )}
         </div>
       ) : (
-        <BoardKanbanView
-          stories={boardStories}
-          onStoryClick={(story) => setSelectedStory(story)}
-        />
+        <ConstitutionReferenceProvider projectKey={projectKey}>
+          <BoardKanbanView
+            stories={boardStories}
+            onStoryClick={(story) => navigate(getStoryDetailPath(projectKey, story.key))}
+          />
+        </ConstitutionReferenceProvider>
       )}
-
-      {/* Story Detail Drawer */}
-      <StoryDetailSheet
-        open={Boolean(selectedStory)}
-        onClose={() => setSelectedStory(null)}
-        story={selectedStory}
-      />
 
       {/* New Story Dialog */}
       <Dialog

@@ -317,3 +317,49 @@ export function canSyncGitHubForProject(
     membership.role === 'DEVELOPER'
   );
 }
+
+export function canEditRepositoryStitchForProject(
+  profile: UserProfileResponse | undefined,
+  isProfileError: boolean,
+  projectKey?: string,
+  isArchived = false,
+): boolean {
+  if (isArchived || !profile || isProfileError || !projectKey) {
+    return false;
+  }
+  if (profile.is_system_admin) {
+    return true;
+  }
+  const targetKey = projectKey.trim().toUpperCase();
+  return Boolean(
+    profile.project_memberships?.some(
+      (item) => item.project_key.trim().toUpperCase() === targetKey && item.role === 'OWNER',
+    ),
+  );
+}
+
+export function mapRepositoryStitchError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 409 || error.code === 'PROJECT_ARCHIVED_READ_ONLY') {
+      return 'El proyecto está archivado en modo solo lectura y no permite modificar el vínculo de Stitch.';
+    }
+    if (error.status === 403 || error.code === 'FORBIDDEN') {
+      return 'No tienes permisos para editar el proyecto Stitch de este repositorio (se requiere rol OWNER o Administrador del Sistema).';
+    }
+    if (error.status === 422 || error.code === 'VALIDATION_ERROR') {
+      return 'El formato de stitch_project_id no es válido. Usa un ID, projects/<id> o una URL canónica https://stitch.withgoogle.com/projects/<id>.';
+    }
+    if (error.status === 404 || error.code === 'REPOSITORY_NOT_FOUND') {
+      return 'No se encontró el repositorio solicitado.';
+    }
+    return 'No se pudo actualizar el vínculo de Stitch del repositorio. Intenta nuevamente.';
+  }
+  return 'No se pudo conectar con el servidor para actualizar el vínculo de Stitch. Verifica la conectividad e intenta nuevamente.';
+}
+
+export function formatShortStitchId(id?: string | null): string {
+  if (!id) return '';
+  const trimmed = id.trim();
+  if (trimmed.length <= 12) return trimmed;
+  return `${trimmed.slice(0, 6)}…${trimmed.slice(-4)}`;
+}

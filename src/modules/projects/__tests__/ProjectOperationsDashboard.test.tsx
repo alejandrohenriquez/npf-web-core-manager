@@ -537,6 +537,8 @@ function renderCockpit(initialEntry = '/projects/NPF') {
               </>
             }
           />
+          <Route path="/projects/:projectKey/stories/:storyRef" element={<SearchProbe />} />
+          <Route path="/projects/:projectKey/changes/:ref" element={<SearchProbe />} />
           <Route path="/" element={<div>Home</div>} />
         </Routes>
       </MemoryRouter>
@@ -796,13 +798,14 @@ describe('ProjectOperationsDashboard', () => {
     await user.click(within(closuresEl).getByRole('button', { name: /Changes \(1\)/i }));
     expect(closuresEl).toHaveTextContent('NPF-20.1');
 
-    // Clicking parallel active agent opens change-inspect-sheet
+    // Clicking parallel active agent navigates directly to ChangeInspectView without Sheet overlay
     const agentsList = container.querySelector(
       '[data-container="cockpit-active-agents-list"]',
     ) as HTMLElement;
     await user.click(within(agentsList).getByRole('button', { name: /NPF-35.1/i }));
     await waitFor(() => {
-      expect(document.querySelector('[data-container="change-inspect-sheet"]')).not.toBeNull();
+      expect(screen.getByTestId('search-probe')).toHaveTextContent('/projects/NPF/changes/NPF-35.1');
+      expect(document.querySelector('[data-container="change-inspect-sheet"]')).toBeNull();
     });
   });
 
@@ -943,68 +946,85 @@ describe('ProjectOperationsDashboard', () => {
     });
   });
 
-  it('opens StoryDetailSheet via ?story= deep link, cleans query param on close, and respects ARCHIVED/VIEWER RBAC', async () => {
-    const user = userEvent.setup();
-    globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+  it('redirects ?story= deep link immediately without fetching dashboard or mounting drawers, and navigates directly from ARTIFACT_APPROVAL and Ver Story', async () => {
+    const fetchSpy = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/dashboard')) {
-        return new Response(JSON.stringify(makeFullDashboard()), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-      if (url.includes('/stories/NPF-34')) {
-        return new Response(JSON.stringify(makeStoryDetail('NPF-34')), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-      if (url.includes('/users/me')) {
         return new Response(
           JSON.stringify(
-            makeProfile({
-              primary_role: 'VIEWER',
-              project_memberships: [
-                {
-                  project_id: 'proj-1',
-                  project_key: 'NPF',
-                  project_name: 'NP Factory',
-                  project_status: 'ARCHIVED',
-                  role: 'VIEWER',
-                },
-              ],
+            makeFullDashboard({
+              human_attention: {
+                total: 1,
+                open_questions_count: 0,
+                pending_approvals_count: 1,
+                stalled_changes_count: 0,
+                items: [
+                  {
+                    id: 'rev-art-1',
+                    kind: 'ARTIFACT_APPROVAL',
+                    severity: 'HIGH',
+                    title: 'Aprobar spec de UI',
+                    story_key: 'NPF-34',
+                    change_id: 'ch-1',
+                    change_key: 'NPF-34.1',
+                    artifact_rel_path: 'specs/ui/spec.md',
+                    artifact_review_state: 'UNREVIEWED',
+                    pending_dependency_keys: [],
+                  },
+                ],
+              },
             }),
           ),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
-      if (url.includes('/projects/NPF')) {
-        return new Response(JSON.stringify(makeProject({ status: 'ARCHIVED' })), {
+      if (url.includes('/users/me')) {
+        return new Response(JSON.stringify(makeProfile()), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
       }
-      return new Response(JSON.stringify([]), {
+      return new Response(JSON.stringify(makeProject()), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
-    }) as typeof fetch;
-
-    renderCockpit('/projects/NPF?story=NPF-34');
-
-    await waitFor(() => {
-      expect(document.querySelector('[data-container="story-detail-sheet"]')).not.toBeNull();
     });
-    const sheet = document.querySelector('[data-container="story-detail-sheet"]') as HTMLElement;
-    await user.click(within(sheet).getByRole('button', { name: /Visor de Artefactos OpenSpec/i }));
-    await waitFor(() => {
-      expect(within(sheet).queryByRole('button', { name: /Validar y aprobar/i })).toBeNull();
-    });
+    globalThis.fetch = fetchSpy as typeof fetch;
 
-    await user.click(within(sheet).getByRole('button', { name: /Cerrar/i }));
+    const redirectRender = renderCockpit('/projects/NPF?story=NPF-34');
     await waitFor(() => {
-      expect(screen.getByTestId('search-probe')).toHaveTextContent('/projects/NPF');
-      expect(screen.getByTestId('search-probe').textContent).not.toContain('story=');
+      expect(screen.getByTestId('search-probe')).toHaveTextContent('/projects/NPF/stories/NPF-34');
+    });
+    expect(document.querySelector('[data-container="story-detail-sheet"]')).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    redirectRender.unmount();
+
+    const user = userEvent.setup();
+    const trayRender = renderCockpit('/projects/NPF');
+    const trayEl = (await waitFor(() => {
+      const el = document.querySelector('[data-container="cockpit-blockers-tray"]');
+      expect(el).not.toBeNull();
+      return el;
+    })) as HTMLElement;
+    await user.click(within(trayEl).getByRole('button', { name: /Aprobar spec de UI/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId('search-probe')).toHaveTextContent(
+        '/projects/NPF/changes/NPF-34.1?panel=specs&artifact=specs%2Fui%2Fspec.md',
+      );
+      expect(document.querySelector('[data-container="change-inspect-sheet"]')).toBeNull();
+    });
+    trayRender.unmount();
+
+    renderCockpit('/projects/NPF');
+    const focusEl = (await waitFor(() => {
+      const el = document.querySelector('[data-container="cockpit-active-focus-banner"]');
+      expect(el).not.toBeNull();
+      return el;
+    })) as HTMLElement;
+    await user.click(within(focusEl).getByRole('button', { name: 'Ver Story' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('search-probe')).toHaveTextContent('/projects/NPF/stories/NPF-34');
+      expect(document.querySelector('[data-container="story-detail-sheet"]')).toBeNull();
     });
   });
 });

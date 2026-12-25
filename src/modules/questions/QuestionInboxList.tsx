@@ -13,6 +13,7 @@ import { questionsService } from '../../services/questionsService';
 import { useUserProfileQuery } from '../../hooks/useUserProfileQuery';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
+import { ConstitutionReferenceProvider } from '../constitution/ConstitutionReferenceProvider';
 import { QuestionInteractiveCard } from './QuestionInteractiveCard';
 import {
   QUESTION_PHASES,
@@ -318,15 +319,19 @@ export const QuestionInboxList: React.FC<QuestionInboxListProps> = ({
             canAnswerQuestionForProject(profile, isProfileError, cardProjectKey);
 
           return (
-            <QuestionInteractiveCard
+            <ConstitutionReferenceProvider
               key={question.id}
-              question={question}
-              onAnswer={handleAnswer}
-              onDismiss={handleDismiss}
-              canAnswer={cardCanAnswer}
-              isArchived={cardIsArchived}
-              isProfileLoading={isProfileLoading}
-            />
+              projectKey={cardProjectKey ?? undefined}
+            >
+              <QuestionInteractiveCard
+                question={question}
+                onAnswer={handleAnswer}
+                onDismiss={handleDismiss}
+                canAnswer={cardCanAnswer}
+                isArchived={cardIsArchived}
+                isProfileLoading={isProfileLoading}
+              />
+            </ConstitutionReferenceProvider>
           );
         })}
 

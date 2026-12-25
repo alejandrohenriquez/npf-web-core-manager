@@ -63,10 +63,10 @@ The Changes Catalog SHALL restrict multi-selection grouping (`Agrupar en Histori
 - **AND** if a `DEVELOPER` attempts to group an already-grouped change into a new story and the backend returns `409 CHANGE_ALREADY_GROUPED`, `group-into-story-dialog` stays open and renders a sanitized inline error message without losing form values
 
 ### Requirement: Navigation from Catalog Rows to Dedicated Change Inspection
-Each row in `changes-catalog-table` SHALL render key (or `"Sin asignar"`), repository name, change slug, origin badge, phase badge, OpenSpec review summary badge (`artifacts_review_summary`), task progress (`tasks_completed/tasks_total`), relative sync timestamp (`last_pulse_at` or `synced_at`), and direct inspection controls linking to `/projects/:projectKey/changes/:ref` (encoded with `encodeURIComponent(change.key || change.id)`) as well as quick drawer preview (`change-inspect-sheet`).
+Each row in `changes-catalog-table` SHALL render key (or `"Sin asignar"`), repository name, change slug, origin badge, phase badge, OpenSpec review summary badge (`artifacts_review_summary`), task progress (`tasks_completed/tasks_total`), relative sync timestamp (`last_pulse_at` or `synced_at`), and direct inspection navigation to `/projects/:projectKey/changes/:ref` (encoded with `encodeURIComponent(change.key || change.id)`) without any quick-preview `Sheet` drawer.
 
 #### Scenario: Navigating to an orphan or linked change detail page
-- **GIVEN** a row represents either linked change `NPF-32.1` or orphan change `npf-web-core-manager:add-foo` (with `key` containing `:` or falling back to UUID `id`)
+- **GIVEN** a row represents either linked change `NPF-49.1` or orphan change `npf-web-core-manager:add-foo` (with `key` containing `:` or falling back to UUID `id`)
 - **WHEN** the user clicks `Inspeccionar`
-- **THEN** the app navigates to `/projects/NPF/changes/NPF-32.1` (or `/projects/NPF/changes/npf-web-core-manager%3Aadd-foo`) without corrupting path segments
-- **AND** clicking the quick preview button opens `change-inspect-sheet` with the same `ChangeInspectPanel`
+- **THEN** the app navigates directly to `/projects/NPF/changes/NPF-49.1` (or `/projects/NPF/changes/npf-web-core-manager%3Aadd-foo`) without corrupting path segments
+- **AND** no quick-preview button (`Vista rápida`) or right-side `Sheet` overlay (`change-inspect-sheet`) is rendered in `ChangesCatalogView` or `UngroupedChangesTable`

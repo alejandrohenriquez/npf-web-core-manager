@@ -1,3 +1,11 @@
+export interface ProjectStitchRepositorySummary {
+  repository_id: string;
+  repository_name: string;
+  repo_type: ProjectRepository['repo_type'];
+  stitch_project_id: string;
+  stitch_project_url: string;
+}
+
 export interface Project {
   id: string;
   key: string;
@@ -5,6 +13,7 @@ export interface Project {
   description?: string;
   workspace_path?: string | null;
   stitch_project_url?: string | null;
+  stitch_repositories?: ProjectStitchRepositorySummary[];
   status: 'ACTIVE' | 'PAUSED' | 'ARCHIVED';
   story_sequence: number;
   epic_sequence: number;
@@ -206,6 +215,8 @@ export interface ProjectRepository {
   name: string;
   repo_type: 'SERVICE' | 'WORKER' | 'JOB' | 'CLI' | 'BFF' | 'LIB' | 'WEB' | 'DOC' | 'INFRA' | 'MCP' | 'TOOL' | 'TEMPLATE' | 'OTHER';
   repo_path?: string;
+  stitch_project_id?: string | null;
+  stitch_project_url?: string | null;
   exclude_from_graph?: boolean;
   specs_count: number;
   specs_inventory: string[];
@@ -1272,10 +1283,17 @@ export interface ConstitutionTemplateResponse {
   markdown_template: string;
 }
 
+export interface RepositoryUpdatePayload {
+  exclude_from_graph?: boolean;
+  repo_type?: ProjectRepository['repo_type'];
+  stitch_project_id?: string | null;
+}
+
 export interface BootstrapRepositoryInput {
   name: string;
   repo_type: ProjectRepository['repo_type'];
   repo_path?: string | null;
+  stitch_project_id?: string | null;
   specs_count?: number;
   specs_inventory?: string[];
 }

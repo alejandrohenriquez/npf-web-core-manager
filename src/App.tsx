@@ -7,6 +7,7 @@ import { RepositoriesMapView } from './modules/projects/RepositoriesMapView';
 import { RepositoryDetailView } from './modules/projects/RepositoryDetailView';
 import { ConstitutionView } from './modules/constitution/ConstitutionView';
 import { BoardView } from './modules/board/BoardView';
+import { StoryDetailView } from './modules/stories/StoryDetailView';
 import { ChangesCatalogView } from './modules/changes/ChangesCatalogView';
 import { ChangeInspectView } from './modules/changes/ChangeInspectView';
 import { QuestionsInboxView } from './modules/questions/QuestionsInboxView';
@@ -26,6 +27,11 @@ import { RealtimeEventsProvider } from './modules/realtime/RealtimeEventsContext
 function BoardRouteView() {
   const { projectKey } = useParams<{ projectKey: string }>();
   return <BoardView projectKey={projectKey!} />;
+}
+
+function StoryDetailRouteView() {
+  const { projectKey, storyRef } = useParams<{ projectKey: string; storyRef: string }>();
+  return <StoryDetailView projectKey={projectKey!} storyRef={storyRef!} />;
 }
 
 function ChangesCatalogRouteView() {
@@ -106,6 +112,10 @@ export default function App() {
               <Route path="/projects/new" element={<ProjectWizardView />} />
               <Route path="/projects/:projectKey" element={<ProjectOperationsDashboardView />} />
               <Route path="/projects/:projectKey/kanban" element={<BoardRouteView />} />
+              <Route
+                path="/projects/:projectKey/stories/:storyRef"
+                element={<StoryDetailRouteView />}
+              />
               <Route path="/projects/:projectKey/dashboard" element={<ProjectDashboardRedirect />} />
               <Route path="/projects/:projectKey/changes" element={<ChangesCatalogRouteView />} />
               <Route

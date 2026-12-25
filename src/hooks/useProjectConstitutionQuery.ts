@@ -34,6 +34,7 @@ export function useProjectConstitutionQuery(
     ],
     queryFn: () => projectsService.getProjectConstitution(projectKey!, requestParams),
     enabled: Boolean(projectKey),
+    staleTime: 30_000,
     placeholderData: keepPreviousData,
     refetchInterval,
   });

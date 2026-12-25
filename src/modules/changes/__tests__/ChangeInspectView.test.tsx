@@ -3,11 +3,19 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { ApiError } from '../../../services/apiClient';
 import { changesService } from '../../../services/changesService';
 import { projectsService } from '../../../services/projectsService';
 import { usersService } from '../../../services/usersService';
 import { Change, ChangeArtifact, Project, ProjectRole, UserProfileResponse } from '../../../types';
+import { renderMermaidSvg } from '../../openspec/mermaidRenderer';
 import { ChangeInspectView } from '../ChangeInspectView';
+
+vi.mock('../../openspec/mermaidRenderer', () => ({
+  renderMermaidSvg: vi.fn(),
+}));
+
+const mockedRenderMermaid = vi.mocked(renderMermaidSvg);
 
 function makeProject(status: Project['status'] = 'ACTIVE'): Project {
   return {
@@ -183,7 +191,17 @@ function renderInspectRoute(routePath = '/projects/NPF/changes/NPF-32.1') {
 describe('ChangeInspectView', () => {
   beforeEach(() => {
     vi.spyOn(projectsService, 'getProject').mockResolvedValue(makeProject('ACTIVE'));
+    vi.spyOn(projectsService, 'getProjectConstitution').mockResolvedValue({
+      project_key: 'NPF',
+      has_constitution: false,
+      sections: [],
+    });
     vi.spyOn(usersService, 'getMyProfile').mockResolvedValue(makeProfile('ARCHITECT'));
+    mockedRenderMermaid.mockReset();
+    mockedRenderMermaid.mockResolvedValue({
+      ok: true,
+      svg: '<svg data-testid="change-mermaid-svg"><text>A -&gt; B</text></svg>',
+    });
   });
 
   afterEach(() => {
@@ -219,7 +237,7 @@ describe('ChangeInspectView', () => {
     expect(screen.getByText('[S2]')).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: /Detalle Historia NPF-32/i })[0]).toHaveAttribute(
       'href',
-      '/projects/NPF?story=NPF-32',
+      '/projects/NPF/stories/NPF-32',
     );
 
     // All 4 panels present
@@ -233,9 +251,18 @@ describe('ChangeInspectView', () => {
     expect(within(specPanel).getByText('2 Specs')).toBeInTheDocument();
     expect(document.querySelector('[data-container="story-task-list"]')).toBeInTheDocument();
 
-    // Mermaid rendered as safe source block
-    expect(within(designPanel).getByText('Diagrama Mermaid (fuente)')).toBeInTheDocument();
-    expect(within(designPanel).getByText(/flowchart LR/)).toBeInTheDocument();
+    // Mermaid rendered as safe SVG block with source toggle and copy button
+    const diagramBlock = (await within(designPanel).findByTestId('change-mermaid-svg')).closest(
+      '[data-container="mermaid-diagram-block"]',
+    ) as HTMLElement;
+    expect(diagramBlock).toBeInTheDocument();
+    await user.click(within(diagramBlock).getByRole('button', { name: 'Copiar' }));
+    expect(await within(diagramBlock).findByText('Copiado')).toBeInTheDocument();
+    await user.click(within(diagramBlock).getByRole('button', { name: 'Código' }));
+    expect(
+      diagramBlock.querySelector('[data-container="mermaid-source-block"]'),
+    ).toBeInTheDocument();
+    expect(within(diagramBlock).getByText(/flowchart LR/)).toBeInTheDocument();
 
     // Stale banner & authorship
     expect(
@@ -243,10 +270,10 @@ describe('ChangeInspectView', () => {
     ).toBeInTheDocument();
     expect(within(designPanel).getByText('Aprobado por Ana')).toBeInTheDocument();
 
-    // Approve stale design
+    // Approve stale design (rel_path-first per NPF-35.1)
     await user.click(within(designPanel).getByRole('button', { name: /Validar y aprobar/i }));
     await waitFor(() => {
-      expect(approveSpy).toHaveBeenCalledWith('NPF-32.1', 'design');
+      expect(approveSpy).toHaveBeenCalledWith('NPF-32.1', 'design.md');
     });
 
     // Request changes with empty validation then valid reason
@@ -261,7 +288,7 @@ describe('ChangeInspectView', () => {
     await user.type(within(dialog).getByLabelText(/Motivo/i), 'Falta manejo de 409');
     await user.click(within(dialog).getByRole('button', { name: 'Solicitar cambios' }));
     await waitFor(() => {
-      expect(requestSpy).toHaveBeenCalledWith('NPF-32.1', 'design', {
+      expect(requestSpy).toHaveBeenCalledWith('NPF-32.1', 'design.md', {
         reason: 'Falta manejo de 409',
       });
     });
@@ -451,5 +478,56 @@ describe('ChangeInspectView', () => {
     // UNREVIEWED hides badge
     await user.click(within(specPanel).getByRole('button', { name: 'specs/unrev/spec.md' }));
     expect(specPanel.querySelector('[data-container="artifact-approval-source-badge"]')).toBeNull();
+  });
+
+  it('preselects spec from ?panel=specs&artifact=..., sends rel_path on approve, and sanitizes 409 AMBIGUOUS_ARTIFACT_ID', async () => {
+    const change = makeCompleteChange();
+    change.artifacts = [
+      makeArtifact({
+        id: 'art-spec-catalog',
+        artifact_id: 'spec',
+        rel_path: 'specs/catalog/spec.md',
+        review_status: 'UNREVIEWED',
+        content: '# Catalog Spec',
+      }),
+      makeArtifact({
+        id: 'art-spec-inspect',
+        artifact_id: 'spec',
+        rel_path: 'specs/inspect/spec.md',
+        review_status: 'UNREVIEWED',
+        content: '# Inspect Spec Selected',
+      }),
+    ];
+    vi.spyOn(changesService, 'getChange').mockResolvedValue(change);
+    const approveSpy = vi
+      .spyOn(changesService, 'approveArtifact')
+      .mockRejectedValueOnce(
+        new ApiError(409, 'AMBIGUOUS_ARTIFACT_ID', 'ambiguous raw detail 192.168.31.30'),
+      );
+
+    const user = userEvent.setup();
+    renderInspectRoute(
+      '/projects/NPF/changes/NPF-32.1?panel=specs&artifact=specs%2Finspect%2Fspec.md',
+    );
+
+    const specPanel = await waitFor(() => {
+      const el = document.querySelector('[data-container="openspec-spec-panel"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+
+    expect(within(specPanel).getByText('Inspect Spec Selected')).toBeInTheDocument();
+
+    await user.click(within(specPanel).getByRole('button', { name: /Validar y aprobar/i }));
+    await waitFor(() => {
+      expect(approveSpy).toHaveBeenCalledWith('NPF-32.1', 'specs/inspect/spec.md');
+    });
+
+    await waitFor(() => {
+      const feedback = document.querySelector('[data-container="change-inspect-review-feedback"]');
+      expect(feedback).not.toBeNull();
+      expect(feedback).toHaveTextContent(/Más de un artefacto/);
+      expect(feedback).not.toHaveTextContent('192.168.31.30');
+    });
   });
 });

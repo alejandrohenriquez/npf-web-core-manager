@@ -4,6 +4,7 @@ import {
   Activity,
   AlertTriangle,
   CheckCircle2,
+  ExternalLink,
   GitBranch,
   HelpCircle,
   Kanban,
@@ -15,6 +16,7 @@ import { Card } from '../../components/ui/card';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import { Project } from '../../types';
+import { isSafeExternalHttpUrl, normalizeStitchProjectId } from './projectValidation';
 
 interface ProjectDashboardCardProps {
   project: Project;
@@ -24,6 +26,16 @@ interface ProjectDashboardCardProps {
 function formatVersion(version: string): string {
   const trimmed = version.trim();
   return trimmed.startsWith('v') ? trimmed : `v${trimmed}`;
+}
+
+function formatStitchChipLabel(repositoryName: string): string {
+  const stripped = repositoryName.trim().replace(/^[a-z0-9]+-web-/i, '').replace(/^web-/i, '');
+  const base = stripped || repositoryName.trim();
+  return base
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
 }
 
 export const ProjectDashboardCard: React.FC<ProjectDashboardCardProps> = ({
@@ -52,6 +64,23 @@ export const ProjectDashboardCard: React.FC<ProjectDashboardCardProps> = ({
   const targetLabel = targetOpenspecVersion
     ? formatVersion(targetOpenspecVersion)
     : null;
+
+  const safeStitchLinks = (project.stitch_repositories ?? []).flatMap((item) => {
+    const rawId = item.stitch_project_id?.trim();
+    const rawUrl = item.stitch_project_url?.trim();
+    if (!rawId || !rawUrl) return [];
+    if (!isSafeExternalHttpUrl(rawUrl)) return [];
+    const normalized = normalizeStitchProjectId(rawUrl);
+    if (normalized.error !== null || !normalized.url) return [];
+    return [
+      {
+        repository_id: item.repository_id,
+        repository_name: item.repository_name,
+        label: formatStitchChipLabel(item.repository_name),
+        url: normalized.url,
+      },
+    ];
+  });
 
   return (
     <Card
@@ -162,6 +191,27 @@ export const ProjectDashboardCard: React.FC<ProjectDashboardCardProps> = ({
             </span>
           )}
         </div>
+
+        {/* Real Stitch Links from stitch_repositories */}
+        {safeStitchLinks.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 mt-3 pt-3 border-t border-slate-100">
+            <span className="text-[11px] font-medium text-slate-500 mr-0.5">Stitch:</span>
+            {safeStitchLinks.map((item) => (
+              <a
+                key={item.repository_id}
+                href={item.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={item.repository_name}
+                aria-label={`Abrir ${item.repository_name} en Stitch`}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/80 hover:bg-indigo-100 text-[11px] font-semibold transition-colors"
+              >
+                <span>{item.label}</span>
+                <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+              </a>
+            ))}
+          </div>
+        )}
 
         {/* Stories Progress (3 explicit states) */}
         <div className="mt-4">

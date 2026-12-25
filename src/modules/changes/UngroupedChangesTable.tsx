@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ExternalLink,
-  Eye,
   Layers,
   Search,
   X,
@@ -45,7 +44,6 @@ export interface UngroupedChangesTableProps {
   selectedIds: string[];
   onSelectedIdsChange: (ids: string[]) => void;
   onGroupSelected: (selectedIds: string[]) => void;
-  onQuickPreview?: (change: Change) => void;
   canGroup: boolean;
   isFetching?: boolean;
   emptyState?: React.ReactNode;
@@ -74,7 +72,6 @@ export const UngroupedChangesTable: React.FC<UngroupedChangesTableProps> = ({
   selectedIds,
   onSelectedIdsChange,
   onGroupSelected,
-  onQuickPreview,
   canGroup,
   isFetching = false,
   emptyState,
@@ -354,19 +351,6 @@ export const UngroupedChangesTable: React.FC<UngroupedChangesTableProps> = ({
                           <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                           <span>Inspeccionar</span>
                         </Link>
-                        {onQuickPreview && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => onQuickPreview(ch)}
-                            title="Vista rápida"
-                            aria-label={`Vista rápida ${ch.key || ch.change_slug}`}
-                            className="h-7 px-2 text-xs"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </Button>
-                        )}
                       </div>
                     </td>
                   </tr>

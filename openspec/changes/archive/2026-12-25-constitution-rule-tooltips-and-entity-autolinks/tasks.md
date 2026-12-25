@@ -1,0 +1,32 @@
+# Tasks: Tooltips de reglas de la Constitución y auto-enlaces a Stories/Changes (`NPF-51.1`)
+
+## 1. Índice constitucional, proveedor y tooltip accesible (`[A3]`, `[A4]`, `[D1]`)
+
+- [x] 1.1 Crear `src/modules/constitution/constitutionRuleIndex.ts` con `normalizeRuleCode` y `buildConstitutionRuleIndex` indexando `principles[]` y `prohibitions[]` desde `ProjectConstitutionResponse` reutilizando `CONSTITUTION_CATEGORY_META` (sin nuevas dependencias).
+- [x] 1.2 Crear `src/modules/constitution/ConstitutionReferenceProvider.tsx` (`React.Context` con valor por defecto seguro sin requerir `QueryClientProvider`) reutilizando `useProjectConstitutionQuery(projectKey, { category: 'ALL' })` con degradación silenciosa cuando `has_constitution` es `false` o hay error.
+- [x] 1.3 Crear `src/modules/constitution/ConstitutionRuleTooltip.tsx` (y variante chip para `cited_principles`) desplegando `data-container="constitution-rule-tooltip"` (`role="tooltip"`) vía `createPortal(..., document.body)` con posicionamiento `fixed` ajustado al viewport (evitando clipping por `overflow-x-auto`/`truncate`), cierre en `scroll`/`resize` y `Escape`, hover/focus por teclado, código, categoría, título, definición real y `<Link>` a `/projects/:projectKey/constitution`, retardo breve de cierre, `e.stopPropagation()` y degradación limpia si el código no existe.
+
+## 2. Tokenizador puro, plugin remark AST y `SafeMarkdownContent` (`[D3]`, `[S1]`)
+
+- [x] 2.1 Crear `src/modules/openspec/referenceEnricher.ts` con `tokenizeNpfReferences` y `remarkEnrichNpfReferences` (cero dependencias, sin `rehype-raw`), evaluando `KEY-N.M` antes que `KEY-N`, excluyendo `KEY-EN`, otros proyectos, `KEY-N.M.K`, `code`, `inlineCode`, `link`, `linkReference`, `image`, `imageReference`, `definition`, `html`, checkboxes GFM y Mermaid.
+- [x] 2.2 Crear `src/modules/openspec/InlineReferenceText.tsx` reutilizando `tokenizeNpfReferences`, `ConstitutionRuleTooltip` y `<Link>` con `e.stopPropagation()` para textos planos (títulos, épicas, bitácoras).
+- [x] 2.3 Integrar `remarkEnrichNpfReferences` y `useConstitutionReferences()` en `src/modules/openspec/SafeMarkdownContent.tsx` con orden estricto `remarkPlugins={[remarkGfm, enrichPlugin]}` (para excluir autolinks GFM ya parseados como `link`), mapeando `npf-rule-ref` y `npf-entity-link`, aceptando props opcionales `projectKey` / `rulesByCode` y preservando `.npf-markdown`, `.npf-markdown--compact`, `markdown-table-wrapper`, `MermaidDiagramBlock` y `resolveSafeExternalUrl`.
+
+## 3. Integración en vistas de Épicas, Historias, Changes, Preguntas y Cockpit
+
+- [x] 3.1 Envolver `ChangeInspectView.tsx` con `ConstitutionReferenceProvider` y actualizar `ChangeInspectPanel.tsx` para usar `ConstitutionRuleTooltip` (modo chip, normalizando códigos sin corchetes) en `cited_principles` e `InlineReferenceText` en etiqueta de épica.
+- [x] 3.2 Envolver `StoryDetailView.tsx` con `ConstitutionReferenceProvider` y aplicar `InlineReferenceText` en épica/título de historia, `StoryTaskReadOnlyList.tsx` (títulos de tareas) y `StoryActivityTimeline.tsx` (contenido de bitácora), pasando contexto limpio hacia `OpenSpecArtifactReadOnlyViewer.tsx`.
+- [x] 3.3 Envolver `BoardView.tsx` y `ProjectOperationsDashboard.tsx` con `ConstitutionReferenceProvider`; en `BoardStoryCard.tsx` aplicar `InlineReferenceText` en título y épica con `stopPropagation` y añadir guardia `if (event.target !== event.currentTarget) return;` en `handleKeyDown` (`85–90`); en `ProjectOperationsDashboard.tsx` convertir las 3 filas `<button type="button">` (`1899–1972`, `2063–2081`, `2093–2129`) en `<div role="button" tabIndex={0}>` (sin `<button>`/`<a>` anidados inválidos en HTML5) con guardia `event.target === event.currentTarget` en `onKeyDown` y aplicar `InlineReferenceText` en `st.title` (`1942`, `2075`, `2106`) y `st.epic.title` (`1954–1956`).
+- [x] 3.4 Envolver cada `<QuestionInteractiveCard>` en `src/modules/questions/QuestionInboxList.tsx` (`308,320`) con `<ConstitutionReferenceProvider projectKey={cardProjectKey ?? undefined}>`; migrar `src/modules/projects/ProjectConstitutionView.tsx` (`22–25`) a `useProjectConstitutionQuery(projectKey, { category: 'ALL' })` (deduplicando la `queryKey` con el proveedor) y habilitar referencias cruzadas en `ConstitutionView.tsx` y `ProjectConstitutionView.tsx`.
+
+## 4. Versionado SemVer (`[Q5]`, `[Q4]`) y documentación viva (`[A4]`)
+
+- [x] 4.1 Incrementar `npf-web-core-manager` de `0.18.0` a `0.19.0` (`MINOR`) en los tres archivos: `package.json`, `package-lock.json` (raíz y `packages[""]`) y `src/version.ts` (`APP_VERSION = '0.19.0'`), recordando `[skip ci]` en commits directos a `main`.
+- [x] 4.2 Actualizar `npf-doc-technical-design/docs/01-arquitectura.md:33` cambiando la versión vigente de `npf-web-core-manager` a `0.19.0`.
+- [x] 4.3 Actualizar `npf-doc-technical-design/docs/05-frontend-web.md` (§3.5, §3.8, §4 y §5.2) registrando `constitution-rule-tooltip`, nuevos módulos, alcance de épicas y divergencias `[A4](d)` sobre las pantallas Stitch `node_11982215584617131856`, `node_1952141778839719652`, `node_11192088549311678533` y `node_e87a37a23ec740b99cab3d42ee969ed0`.
+
+## 5. Pruebas automatizadas y verificación (`[Q3]`)
+
+- [x] 5.1 Crear pruebas unitarias para `constitutionRuleIndex.ts`, `ConstitutionRuleTooltip.tsx` (hover, focus teclado, `Escape`, enlace a `/projects/:projectKey/constitution`, degradación sin Constitución/código desconocido) y `referenceEnricher.ts` (`KEY-N.M` antes de `KEY-N`, exclusión de `KEY-EN`, `KEY-N.M.K`, otros proyectos, `code`, `inlineCode`, `link`, Mermaid, `[x]`, `[0]`).
+- [x] 5.2 Ampliar/crear pruebas de integración Vitest cubriendo `SafeMarkdownContent` (incluyendo autolinks GFM excluidos y tooltip sin clipping en `markdown-table-wrapper`), `BoardStoryCard` (`stopPropagation` en clic y teclado `Enter`/`Space`), `ProjectOperationsDashboard` (sin `<button>` anidados y `Enter`/`Space` sobre hijos), `StoryDetailView` (descripción, criterios, épica, bitácora), `ChangeInspectView` (`cited_principles`, `proposal`/`design`/`specs`/`tasks`), `QuestionInboxList` y `ProjectConstitutionView` (deduplicación de `queryKey`), ajustando mocks neutros en pruebas existentes si aplica.
+- [x] 5.3 Ejecutar la suite completa `.\node_modules\.bin\vitest.cmd run --testTimeout=15000 --poolOptions.forks.minForks=1 --poolOptions.forks.maxForks=4` y `npm run build` (`tsc && vite build`), verificando 0 errores y cero regresiones.

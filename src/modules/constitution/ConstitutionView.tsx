@@ -36,6 +36,8 @@ import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
 import { SafeMarkdownContent } from '../openspec/SafeMarkdownContent';
+import { ConstitutionReferenceProvider } from './ConstitutionReferenceProvider';
+import { ConstitutionRuleChip } from './ConstitutionRuleTooltip';
 import { ProposeAmendmentDialog } from './ProposeAmendmentDialog';
 import {
   CONSTITUTION_CATEGORY_META,
@@ -282,7 +284,8 @@ export const ConstitutionView: React.FC<ConstitutionViewProps> = ({ projectKey }
   };
 
   return (
-    <div data-container="constitution-view" className="space-y-5">
+    <ConstitutionReferenceProvider projectKey={projectKey}>
+      <div data-container="constitution-view" className="space-y-5">
       {/* Header */}
       <div
         data-container="constitution-header"
@@ -1060,7 +1063,8 @@ export const ConstitutionView: React.FC<ConstitutionViewProps> = ({ projectKey }
                                     </div>
                                     <SafeMarkdownContent
                                       content={principle.description}
-                                      className="prose prose-slate prose-sm max-w-none text-slate-600 prose-p:my-1 prose-table:text-xs"
+                                      density="compact"
+                                      className="text-slate-600"
                                     />
                                   </article>
                                 );
@@ -1095,21 +1099,23 @@ export const ConstitutionView: React.FC<ConstitutionViewProps> = ({ projectKey }
                                     <div className="min-w-0 flex-1">
                                       <SafeMarkdownContent
                                         content={prohibition.text}
-                                        className="prose prose-slate prose-sm max-w-none text-slate-800 prose-p:my-0"
+                                        density="compact"
+                                        className="text-slate-800"
                                       />
                                     </div>
                                   </div>
                                   {prohibition.references.length > 0 && (
                                     <div className="flex flex-wrap items-center gap-1 shrink-0 sm:justify-end">
                                       {prohibition.references.map((ref) => (
-                                        <span
+                                        <ConstitutionRuleChip
                                           key={`${prohibition.id}-${ref}`}
+                                          code={ref}
+                                          label={formatReferenceLabel(ref)}
+                                          projectKey={projectKey}
                                           className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-medium border ${getReferenceChipClass(
                                             ref,
                                           )}`}
-                                        >
-                                          {formatReferenceLabel(ref)}
-                                        </span>
+                                        />
                                       ))}
                                     </div>
                                   )}
@@ -1130,7 +1136,7 @@ export const ConstitutionView: React.FC<ConstitutionViewProps> = ({ projectKey }
                             <Card className="p-5 border border-slate-200 bg-white shadow-sm">
                               <SafeMarkdownContent
                                 content={governanceMarkdown}
-                                className="prose prose-slate prose-sm max-w-none text-slate-700"
+                                className="text-slate-700"
                               />
                             </Card>
                           </div>
@@ -1154,6 +1160,7 @@ export const ConstitutionView: React.FC<ConstitutionViewProps> = ({ projectKey }
         onSubmit={(payload) => amendmentMutation.mutateAsync(payload)}
         onSuccess={(result) => setLastAmendment(result)}
       />
-    </div>
+      </div>
+    </ConstitutionReferenceProvider>
   );
 };

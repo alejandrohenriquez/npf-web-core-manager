@@ -5,6 +5,7 @@ import {
   canAnswerQuestionForProject,
   computeSummaryFromQuestions,
   getQuestionAnswerSourceMeta,
+  getQuestionStoryPath,
   mapQuestionActionError,
   mapQuestionsLoadError,
   parseQuestionStatusFilter,
@@ -170,6 +171,10 @@ describe('questionFormatters', () => {
         'answer',
       ),
     ).toMatch(/ya no existe/i);
+  });
+
+  it('builds dedicated story detail route path from questions', () => {
+    expect(getQuestionStoryPath('NPF', 'NPF-31')).toBe('/projects/NPF/stories/NPF-31');
   });
 
   it('maps answer_source badge metadata for ANSWERED/APPLIED/DISMISSED and hides on OPEN/null/unknown', () => {

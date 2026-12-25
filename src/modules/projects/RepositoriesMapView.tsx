@@ -37,6 +37,10 @@ import {
 } from '../../types';
 import { ProjectRepositoryGraph } from './ProjectRepositoryGraph';
 import {
+  isSafeExternalHttpUrl,
+  normalizeStitchProjectId,
+} from './projectValidation';
+import {
   canSyncGitHubForProject,
   formatArtifactLabel,
   formatRelativeDateTime,
@@ -174,6 +178,59 @@ export const RepositoriesMapView: React.FC<RepositoriesMapViewProps> = ({ projec
   const syncingCount = statusCounts?.SYNCING ?? 0;
   const errorCount = statusCounts?.ERROR ?? 0;
   const notConnectedCount = statusCounts?.NOT_CONNECTED ?? 0;
+
+  const renderStitchCell = (repo: ProjectRepository) => {
+    const rawId = repo.stitch_project_id?.trim() || null;
+    const rawUrl = repo.stitch_project_url?.trim() || null;
+
+    if (rawUrl) {
+      const normalized = normalizeStitchProjectId(rawUrl);
+      const isSafe = isSafeExternalHttpUrl(rawUrl) && normalized.error === null && Boolean(normalized.url);
+      if (!isSafe) {
+        return (
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700">
+            URL no segura omitida
+          </span>
+        );
+      }
+      if (!rawId) {
+        return <span className="text-xs text-slate-400">—</span>;
+      }
+      return (
+        <div className="flex flex-col gap-0.5 min-w-0">
+          <span
+            className="font-mono text-xs text-slate-800 truncate max-w-[180px]"
+            title={rawId}
+          >
+            {rawId}
+          </span>
+          <a
+            href={normalized.url!}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Abrir ${repo.name} en Stitch`}
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-700 hover:underline whitespace-nowrap"
+          >
+            <span>Abrir en Stitch</span>
+            <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+          </a>
+        </div>
+      );
+    }
+
+    if (rawId) {
+      return (
+        <span
+          className="font-mono text-xs text-slate-700 truncate max-w-[180px] block"
+          title={rawId}
+        >
+          {rawId}
+        </span>
+      );
+    }
+
+    return <span className="text-xs text-slate-400">—</span>;
+  };
 
   const renderArtifactCell = (repo: ProjectRepository) => {
     const artifact = repo.latest_artifact;
@@ -630,6 +687,7 @@ export const RepositoriesMapView: React.FC<RepositoriesMapViewProps> = ({ projec
               <tr>
                 <th className="px-4 py-3 whitespace-nowrap">Repositorio</th>
                 <th className="px-4 py-3 whitespace-nowrap">Capa</th>
+                <th className="px-4 py-3 whitespace-nowrap">Proyecto Stitch</th>
                 <th className="px-4 py-3 whitespace-nowrap">Changes aplicados</th>
                 <th className="px-4 py-3 whitespace-nowrap">Último artefacto</th>
                 <th className="px-4 py-3 whitespace-nowrap">Estado GitHub</th>
@@ -685,6 +743,10 @@ export const RepositoriesMapView: React.FC<RepositoriesMapViewProps> = ({ projec
                       <Badge variant="secondary" className="font-mono text-[11px]">
                         {repo.repo_type}
                       </Badge>
+                    </td>
+
+                    <td className="px-4 py-3 align-top whitespace-nowrap">
+                      {renderStitchCell(repo)}
                     </td>
 
                     <td className="px-4 py-3 align-top">

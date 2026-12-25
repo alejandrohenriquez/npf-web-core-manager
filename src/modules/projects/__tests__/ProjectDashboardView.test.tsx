@@ -573,4 +573,97 @@ describe('ProjectDashboardView', () => {
       expect(projErrView.container.querySelector('[data-container="project-card"]')).not.toBeNull();
     });
   });
+
+  it('renders Stitch chips strictly from stitch_repositories, ignores legacy stitch_project_url, and rejects unsafe or credentialed URLs', async () => {
+    const projects: Project[] = [
+      makeProject({
+        id: 'p-multi',
+        key: 'P12NT',
+        name: 'Proyecto 12NT',
+        stitch_project_url: 'https://stitch.withgoogle.com/projects/legacy-should-not-render',
+        stitch_repositories: [
+          {
+            repository_id: 'r1',
+            repository_name: 'p12nt-web-admin',
+            repo_type: 'WEB',
+            stitch_project_id: '3433082274676256234',
+            stitch_project_url: 'https://stitch.withgoogle.com/projects/3433082274676256234',
+          },
+          {
+            repository_id: 'r2',
+            repository_name: 'p12nt-web-portal',
+            repo_type: 'WEB',
+            stitch_project_id: '8842109351742091102',
+            stitch_project_url: 'https://stitch.withgoogle.com/projects/8842109351742091102',
+          },
+          {
+            repository_id: 'r3',
+            repository_name: 'p12nt-web-js',
+            repo_type: 'WEB',
+            stitch_project_id: '123',
+            stitch_project_url: 'javascript:alert(1)',
+          },
+          {
+            repository_id: 'r4',
+            repository_name: 'p12nt-web-cred',
+            repo_type: 'WEB',
+            stitch_project_id: '123',
+            stitch_project_url: 'https://user:pass@stitch.withgoogle.com/projects/123',
+          },
+          {
+            repository_id: 'r5',
+            repository_name: 'p12nt-web-empty-userinfo',
+            repo_type: 'WEB',
+            stitch_project_id: '123',
+            stitch_project_url: 'https://@stitch.withgoogle.com/projects/123',
+          },
+        ],
+      }),
+      makeProject({
+        id: 'p-legacy-only',
+        key: 'LEG',
+        name: 'Legacy Only',
+        stitch_project_url: 'https://stitch.withgoogle.com/projects/999999999',
+        stitch_repositories: [],
+      }),
+    ];
+
+    globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/projects/summary')) {
+        return new Response(JSON.stringify(makeSummary()), { status: 200 });
+      }
+      return new Response(JSON.stringify(makePage(projects)), { status: 200 });
+    }) as typeof fetch;
+
+    const { container } = renderDashboard(false);
+    await waitFor(() => {
+      expect(container.querySelectorAll('[data-container="project-card"]')).toHaveLength(2);
+    });
+    const cardEls = Array.from(container.querySelectorAll('[data-container="project-card"]')) as HTMLElement[];
+
+    // Multi-web card renders ONLY valid canonical chips
+    const adminLink = within(cardEls[0]).getByRole('link', { name: 'Abrir p12nt-web-admin en Stitch' });
+    expect(adminLink).toHaveAttribute('href', 'https://stitch.withgoogle.com/projects/3433082274676256234');
+    expect(adminLink).toHaveAttribute('target', '_blank');
+    expect(adminLink).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(adminLink).toHaveAttribute('title', 'p12nt-web-admin');
+
+    const portalLink = within(cardEls[0]).getByRole('link', { name: 'Abrir p12nt-web-portal en Stitch' });
+    expect(portalLink).toHaveAttribute('href', 'https://stitch.withgoogle.com/projects/8842109351742091102');
+    expect(portalLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    expect(cardEls[0].querySelectorAll('a[href^="javascript:"]')).toHaveLength(0);
+    expect(cardEls[0].querySelectorAll('a[href*="user:pass@"]')).toHaveLength(0);
+    expect(cardEls[0].querySelectorAll('a[href*="https://@"]')).toHaveLength(0);
+    expect(cardEls[0].querySelectorAll('a[href*="legacy-should-not-render"]')).toHaveLength(0);
+    expect(within(cardEls[0]).queryByRole('link', { name: /p12nt-web-js/i })).not.toBeInTheDocument();
+    expect(within(cardEls[0]).queryByRole('link', { name: /p12nt-web-cred/i })).not.toBeInTheDocument();
+    expect(
+      within(cardEls[0]).queryByRole('link', { name: /p12nt-web-empty-userinfo/i }),
+    ).not.toBeInTheDocument();
+
+    // Card with empty stitch_repositories renders NO Stitch row even if legacy URL exists
+    expect(within(cardEls[1]).queryByText('Stitch:')).not.toBeInTheDocument();
+    expect(cardEls[1].querySelectorAll('a[href*="stitch.withgoogle.com"]')).toHaveLength(0);
+  });
 });

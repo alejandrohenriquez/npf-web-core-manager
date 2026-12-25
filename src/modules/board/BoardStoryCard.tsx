@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { Card } from '../../components/ui/card';
 import { Change, Story } from '../../types';
+import { InlineReferenceText } from '../openspec/InlineReferenceText';
 import { getChangePhaseMeta, getStoryPriorityMeta } from './boardFormatters';
 
 interface BoardStoryCardProps {
@@ -83,6 +84,7 @@ export const BoardStoryCard: React.FC<BoardStoryCardProps> = ({ story, onClick }
       : 0;
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       onClick();
@@ -168,7 +170,7 @@ export const BoardStoryCard: React.FC<BoardStoryCardProps> = ({ story, onClick }
 
       {/* Title */}
       <h4 className="text-xs font-semibold text-slate-900 leading-snug line-clamp-2">
-        {story.title}
+        <InlineReferenceText text={story.title} />
       </h4>
 
       {/* Epic compact row */}
@@ -179,7 +181,7 @@ export const BoardStoryCard: React.FC<BoardStoryCardProps> = ({ story, onClick }
             style={{ backgroundColor: story.epic.color || '#6366f1' }}
           />
           <span className="truncate" title={`${story.epic.key}: ${story.epic.title}`}>
-            {story.epic.title}
+            <InlineReferenceText text={story.epic.title} />
           </span>
         </div>
       )}

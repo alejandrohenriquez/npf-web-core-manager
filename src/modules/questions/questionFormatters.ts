@@ -258,7 +258,7 @@ export function getQuestionProjectPath(projectKey: string): string {
 }
 
 export function getQuestionStoryPath(projectKey: string, storyKey: string): string {
-  return `/projects/${encodeURIComponent(projectKey)}?story=${encodeURIComponent(storyKey)}`;
+  return `/projects/${encodeURIComponent(projectKey)}/stories/${encodeURIComponent(storyKey)}`;
 }
 
 export function getQuestionChangePath(projectKey: string, changeKey: string): string {

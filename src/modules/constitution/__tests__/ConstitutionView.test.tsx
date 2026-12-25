@@ -569,11 +569,10 @@ describe('ConstitutionView', () => {
     ).toBeInTheDocument();
     vEmptyWithRepo.unmount();
 
-    // 4. Filtered empty + clear filters
+    // 4. Filtered empty + clear filters (returning to ALL reuses cached constitution via staleTime)
     vi.mocked(projectsService.getProjectConstitution)
       .mockResolvedValueOnce(makeConstitution())
-      .mockResolvedValueOnce(makeConstitution({ principles: [], prohibitions: [] }))
-      .mockResolvedValueOnce(makeConstitution());
+      .mockResolvedValueOnce(makeConstitution({ principles: [], prohibitions: [] }));
     const vFilteredEmpty = renderView('NPF');
     await screen.findByText('Separación Disco vs BD');
     fireEvent.click(screen.getByRole('button', { name: /Calidad \[Q\]/i }));

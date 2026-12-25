@@ -1,10 +1,17 @@
-import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { ApiError } from '../../../services/apiClient';
 import { OpenQuestion } from '../../../types';
+import { renderMermaidSvg } from '../../openspec/mermaidRenderer';
 import { QuestionInteractiveCard } from '../QuestionInteractiveCard';
+
+vi.mock('../../openspec/mermaidRenderer', () => ({
+  renderMermaidSvg: vi.fn(),
+}));
+
+const mockedRenderMermaid = vi.mocked(renderMermaidSvg);
 
 function makeQuestion(overrides?: Partial<OpenQuestion>): OpenQuestion {
   return {
@@ -57,14 +64,22 @@ function renderCard(
 }
 
 describe('QuestionInteractiveCard', () => {
-  it('renders readable SPA links, Mermaid source safely, exact recommended badge, and two-step dismiss confirmation', async () => {
+  beforeEach(() => {
+    mockedRenderMermaid.mockReset();
+    mockedRenderMermaid.mockResolvedValue({
+      ok: true,
+      svg: '<svg data-testid="question-mermaid-svg"><text>Q Flow</text></svg>',
+    });
+  });
+
+  it('renders readable SPA links, Mermaid SVG safely with toggle/copy, exact recommended badge, and two-step dismiss confirmation', async () => {
     const user = userEvent.setup();
     const { container, onAnswer, onDismiss } = renderCard(makeQuestion());
 
     expect(screen.getByRole('link', { name: 'NPF' })).toHaveAttribute('href', '/projects/NPF');
     expect(screen.getByRole('link', { name: 'NPF-31' })).toHaveAttribute(
       'href',
-      '/projects/NPF?story=NPF-31',
+      '/projects/NPF/stories/NPF-31',
     );
     expect(screen.getByRole('link', { name: 'NPF-31.1' })).toHaveAttribute(
       'href',
@@ -79,7 +94,16 @@ describe('QuestionInteractiveCard', () => {
     expect(screen.getByText('Bloqueante')).toBeInTheDocument();
     expect(screen.getByText('ANTIGRAVITY')).toBeInTheDocument();
     expect(screen.getByText('Recomendado por Antigravity')).toBeInTheDocument();
-    expect(container.querySelector('[data-container="mermaid-source-block"]')).not.toBeNull();
+    const diagramBlock = (await screen.findByTestId('question-mermaid-svg')).closest(
+      '[data-container="mermaid-diagram-block"]',
+    ) as HTMLElement;
+    expect(diagramBlock).toBeInTheDocument();
+    await user.click(within(diagramBlock).getByRole('button', { name: 'Copiar' }));
+    expect(await within(diagramBlock).findByText('Copiado')).toBeInTheDocument();
+    await user.click(within(diagramBlock).getByRole('button', { name: 'Código' }));
+    expect(
+      diagramBlock.querySelector('[data-container="mermaid-source-block"]'),
+    ).not.toBeNull();
 
     const radioA = screen.getByRole('radio', { name: /Cinco chips/i });
     expect(radioA).toBeChecked();

@@ -612,4 +612,137 @@ describe('ProjectWizardView', () => {
       );
     });
   });
+
+  it('supports multiple WEB repositories with normalized stitch_project_id, preview links, draft clearing on type switch, and exact bootstrap payload', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/constitution-templates')) {
+        return new Response(JSON.stringify(TEMPLATES), { status: 200 });
+      }
+      if (url.endsWith('/projects/bootstrap') && init?.method === 'POST') {
+        return new Response(JSON.stringify(makeBootstrapResponse('SYNCED', 'MWP')), {
+          status: 201,
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    const { container } = renderWizard(true);
+
+    await user.type(screen.getByLabelText('Nombre del Proyecto'), 'Multi Web Project');
+    await user.type(screen.getByLabelText('Prefijo (Clave)'), 'MWP');
+    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+
+    // Selecting WEB reveals optional #new-repo-stitch-id
+    expect(container.querySelector('#new-repo-stitch-id')).toBeNull();
+    await user.selectOptions(screen.getByLabelText('Tipo de repositorio'), 'WEB');
+    const stitchInput = container.querySelector('#new-repo-stitch-id') as HTMLInputElement;
+    expect(stitchInput).not.toBeNull();
+
+    // Invalid Stitch URL shows inline error and blocks Add
+    fireEvent.change(screen.getByLabelText('Repositorio'), {
+      target: { value: 'app-web-admin' },
+    });
+    fireEvent.change(stitchInput, {
+      target: { value: 'https://stitch.withgoogle.com:443/projects/3433082274676256234' },
+    });
+    expect(container.querySelector('#new-repo-stitch-error')).toHaveTextContent(/puerto explícito/i);
+    expect(screen.getByRole('button', { name: 'Agregar' })).toBeDisabled();
+
+    // Switching WEB -> SERVICE clears Stitch draft and hides field
+    await user.selectOptions(screen.getByLabelText('Tipo de repositorio'), 'SERVICE');
+    expect(container.querySelector('#new-repo-stitch-id')).toBeNull();
+    await user.selectOptions(screen.getByLabelText('Tipo de repositorio'), 'WEB');
+    expect((container.querySelector('#new-repo-stitch-id') as HTMLInputElement).value).toBe('');
+
+    // Add first WEB repo with full canonical URL
+    fireEvent.change(container.querySelector('#new-repo-stitch-id') as HTMLInputElement, {
+      target: { value: 'https://stitch.withgoogle.com/projects/3433082274676256234' },
+    });
+    expect(
+      screen.getByRole('link', { name: 'https://stitch.withgoogle.com/projects/3433082274676256234' }),
+    ).toHaveAttribute('rel', 'noopener noreferrer');
+    await user.click(screen.getByRole('button', { name: 'Agregar' }));
+
+    // Add second WEB repo with projects/<id>
+    fireEvent.change(screen.getByLabelText('Repositorio'), {
+      target: { value: 'app-web-portal' },
+    });
+    await user.selectOptions(screen.getByLabelText('Tipo de repositorio'), 'WEB');
+    fireEvent.change(container.querySelector('#new-repo-stitch-id') as HTMLInputElement, {
+      target: { value: 'projects/8842109351742091102' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Agregar' }));
+
+    // Add SERVICE repo without Stitch
+    fireEvent.change(screen.getByLabelText('Repositorio'), {
+      target: { value: 'app-svc-core' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Agregar' }));
+
+    const repoList = container.querySelector('#repo-list') as HTMLElement;
+    expect(within(repoList).getByRole('link', { name: 'Abrir app-web-admin en Stitch' })).toHaveAttribute(
+      'href',
+      'https://stitch.withgoogle.com/projects/3433082274676256234',
+    );
+    expect(within(repoList).getByRole('link', { name: 'Abrir app-web-portal en Stitch' })).toHaveAttribute(
+      'href',
+      'https://stitch.withgoogle.com/projects/8842109351742091102',
+    );
+    expect(within(repoList).getByText('Sin Stitch')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    await waitFor(() => expect(screen.getByText('API-First OpenSpec')).toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+
+    // Step 4 previews both safe Stitch links
+    expect(screen.getByRole('link', { name: 'Vista previa Stitch de app-web-admin' })).toHaveAttribute(
+      'href',
+      'https://stitch.withgoogle.com/projects/3433082274676256234',
+    );
+    expect(screen.getByRole('link', { name: 'Vista previa Stitch de app-web-portal' })).toHaveAttribute(
+      'href',
+      'https://stitch.withgoogle.com/projects/8842109351742091102',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Crear Proyecto' }));
+    await waitFor(() => {
+      expect(container.querySelector('[data-container="wizard-success-banner"]')).not.toBeNull();
+    });
+
+    const bootstrapCall = fetchMock.mock.calls.find(([u]) =>
+      String(u).endsWith('/projects/bootstrap'),
+    );
+    const body = JSON.parse(String(bootstrapCall![1]?.body)) as {
+      repositories: Array<Record<string, unknown>>;
+    };
+    expect(body.repositories).toEqual([
+      {
+        name: 'app-web-admin',
+        repo_type: 'WEB',
+        repo_path: null,
+        stitch_project_id: '3433082274676256234',
+        specs_count: 0,
+        specs_inventory: [],
+      },
+      {
+        name: 'app-web-portal',
+        repo_type: 'WEB',
+        repo_path: null,
+        stitch_project_id: '8842109351742091102',
+        specs_count: 0,
+        specs_inventory: [],
+      },
+      {
+        name: 'app-svc-core',
+        repo_type: 'SERVICE',
+        repo_path: null,
+        specs_count: 0,
+        specs_inventory: [],
+      },
+    ]);
+    expect(body.repositories[2]).not.toHaveProperty('stitch_project_id');
+  });
 });

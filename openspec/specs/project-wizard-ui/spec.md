@@ -33,12 +33,17 @@ El paso `wizard-step-identity` SHALL recolectar `name` (requerido, máx. 120), `
 - **THEN** el Wizard permanece en `wizard-step-identity`, muestra errores inline claros en español y no avanza al Paso 2
 
 ### Requirement: Paso 2 Repositorios GitHub sin estados simulados
-El paso `wizard-step-repositories` SHALL permitir ingresar `github_org` (opcional, máx. 120) y repositorios (`name`, `repo_type`, `repo_path` opcional) con validación de formato local pre-bootstrap y sin duplicados case-insensitive (`[D1]`, `[S1]`). Cada repositorio SHALL mostrarse como `"Pendiente de verificación"`, sin llamadas HTTP ficticias ni badges simulados, guiando a `/projects/:projectKey/settings` tras el alta.
+El paso `wizard-step-repositories` SHALL permitir ingresar `github_org` (opcional, máx. 120) y repositorios (`name`, `repo_type`, `repo_path` opcional y `stitch_project_id` opcional para repositorios `WEB`/UI) con validación local pre-bootstrap y sin duplicados case-insensitive (`[D1]`, `[S1]`). Cada repositorio SHALL mostrarse como `"Pendiente de verificación"`, sin llamadas HTTP ficticias ni badges simulados, guiando a `/projects/:projectKey/settings` tras el alta.
 
 #### Scenario: Alta de repositorios con prevención de duplicados case-insensitive
 - **GIVEN** el administrador se encuentra en `wizard-step-repositories`
 - **WHEN** agrega `od-org/pbc-api-gateway` (`SERVICE`) y luego intenta agregar `OD-ORG/PBC-API-GATEWAY`
 - **THEN** el primer repositorio se añade a la lista con estado `"Pendiente de verificación"` (sin llamadas HTTP ni badges `"Token activo"`/`"Verificado"`), se muestra una guía para configurar el PAT y verificar desde `/projects/:projectKey/settings` tras el alta, y el segundo es rechazado con un mensaje inline de duplicado
+
+#### Scenario: Alta de múltiples repositorios WEB con stitch_project_id normalizado
+- **GIVEN** el administrador está en `wizard-step-repositories` y selecciona tipo `WEB`
+- **WHEN** agrega `app-web-admin` con `https://stitch.withgoogle.com/projects/3433082274676256234` y luego `app-web-portal` con `projects/8842109351742091102`
+- **THEN** el campo opcional `#new-repo-stitch-id` valida/normaliza ambos valores a `3433082274676256234` y `8842109351742091102`, muestra la vista previa del enlace derivado `https://stitch.withgoogle.com/projects/{id}` (`rel="noopener noreferrer"`) en el formulario y en `#repo-list`, y rechaza inline entradas inválidas sin agregar el repositorio
 
 #### Scenario: Avance permitido sin repositorios iniciales
 - **GIVEN** el administrador no agrega ningún repositorio en `wizard-step-repositories`
@@ -60,12 +65,17 @@ El paso `wizard-step-openspec` SHALL obtener las plantillas desde `GET /api/v1/c
 - **THEN** se muestra un aviso de error con botón `Reintentar` sin fabricar plantillas simuladas ni bloquear al usuario si desea continuar con `constitution_template: null`
 
 ### Requirement: Paso 4 Revisión, bootstrap atómico y estado real de watcher_sync
-El paso `wizard-step-review` SHALL resumir los parámetros y ejecutar `POST /api/v1/projects/bootstrap`, invalidando `['projects']` y `['projects_summary']` y previniendo doble envío. `wizard-success-banner` SHALL mostrar el estado real de `response.watcher_sync`, el enlace `Abrir Cockpit` y la guía hacia `/projects/:projectKey/settings` (`[D1]`, `[S1]`).
+El paso `wizard-step-review` SHALL resumir los parámetros (incluyendo vista previa de enlaces Stitch por repositorio `WEB` cuando existan) y ejecutar `POST /api/v1/projects/bootstrap` enviando `stitch_project_id` normalizado por repositorio, invalidando `['projects']` y `['projects_summary']` y previniendo doble envío. `wizard-success-banner` SHALL mostrar `response.watcher_sync`, `Abrir Cockpit` y la guía hacia `/projects/:projectKey/settings` (`[D1]`, `[S1]`).
 
 #### Scenario: Creación atómica exitosa con estado watcher_sync SYNCED
 - **GIVEN** el administrador revisa el resumen y pulsa `Crear Proyecto`
 - **WHEN** `POST /api/v1/projects/bootstrap` responde `201 Created` con `project.key: "PBC"` y `watcher_sync.status: "SYNCED"`
 - **THEN** el botón se deshabilita mientras dura la petición, el payload omite `""` en `telegram_chat_id` (envía `null` o lo omite), se invalidan `['projects']` y `['projects_summary']`, y `wizard-success-banner` muestra el estado sincronizado, el enlace `Abrir Cockpit` hacia `/projects/PBC` y la guía/enlace hacia `/projects/PBC/settings` para configurar el PAT y verificar repositorios
+
+#### Scenario: Creación atómica exitosa con múltiples apps WEB y enlaces Stitch
+- **GIVEN** el administrador revisa el resumen con `app-web-admin` (`3433082274676256234`) y `app-web-portal` (`8842109351742091102`) y pulsa `Crear Proyecto`
+- **WHEN** `POST /api/v1/projects/bootstrap` responde `201 Created` con `project.key: "PBC"`
+- **THEN** `wizard-step-review` previsualiza ambos enlaces seguros `https://stitch.withgoogle.com/projects/{id}` y el payload envía `stitch_project_id` normalizado en cada repo `WEB` (omitiendo la clave en repos sin vínculo o `SERVICE`)
 
 #### Scenario: Creación exitosa cuando npf-watcher reporta WORKSPACE_NOT_FOUND o UNREACHABLE
 - **GIVEN** `POST /api/v1/projects/bootstrap` responde `201 Created` con `watcher_sync.status: "UNREACHABLE"`

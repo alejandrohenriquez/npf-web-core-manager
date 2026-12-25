@@ -7,11 +7,15 @@ import {
   Archive,
   ArrowLeft,
   ArrowRight,
+  Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
   GitBranch,
+  Link2,
   Loader2,
   Lock,
+  Palette,
   Save,
   Send,
   ShieldCheck,
@@ -29,12 +33,17 @@ import {
   useUpdateProjectMutation,
   useUpdateProjectSettingsMutation,
 } from '../../hooks/useProjectSettingsQuery';
+import {
+  useRepositoriesMapQuery,
+  useUpdateRepositoryMutation,
+} from '../../hooks/useRepositoriesQuery';
 import { useUserProfileQuery } from '../../hooks/useUserProfileQuery';
 import { ApiError } from '../../services/apiClient';
 import { projectsService } from '../../services/projectsService';
 import {
   ApprovalMode,
   OpenApiCiValidationMode,
+  ProjectRepository,
   ProjectSettingsResponse,
   ProjectSettingsUpdate,
   WebhookRetryPolicy,
@@ -42,9 +51,16 @@ import {
 import { SecretRotationField } from './SecretRotationField';
 import {
   isSafeExternalHttpUrl,
+  isWebOrStitchRepository,
+  normalizeStitchProjectId,
   STITCH_PROJECT_URL_MAX_LENGTH,
   validateStitchProjectUrl,
 } from '../projects/projectValidation';
+import {
+  canEditRepositoryStitchForProject,
+  mapRepositoryLoadError,
+  mapRepositoryStitchError,
+} from '../projects/repositoryFormatters';
 
 export const SETTINGS_MAX_LENGTHS = {
   github_org: 120,
@@ -432,6 +448,7 @@ const FeedbackBanner: React.FC<{ feedback: InlineFeedback; containerName?: strin
 
 const NAV_ITEMS = [
   { id: 'sec-general', label: 'Identidad y Workspace', icon: SlidersHorizontal, danger: false },
+  { id: 'sec-stitch', label: 'Aplicaciones Web (Stitch)', icon: Palette, danger: false },
   { id: 'sec-github', label: 'GitHub y Repositorios', icon: GitBranch, danger: false },
   { id: 'sec-openspec', label: 'Políticas OpenSpec', icon: ShieldCheck, danger: false },
   { id: 'sec-webhooks', label: 'Webhooks y Telegram', icon: Webhook, danger: false },
@@ -449,8 +466,10 @@ export const ProjectSettingsView: React.FC = () => {
     enabled: !!projectKey,
   });
   const settingsQuery = useProjectSettingsQuery(projectKey);
+  const repositoriesQuery = useRepositoriesMapQuery(projectKey);
   const updateProjectMutation = useUpdateProjectMutation(projectKey);
   const updateSettingsMutation = useUpdateProjectSettingsMutation(projectKey);
+  const updateRepositoryMutation = useUpdateRepositoryMutation(projectKey);
   const testTelegramMutation = useTestProjectTelegramMutation(projectKey);
 
   const project = projectQuery.data;
@@ -488,9 +507,46 @@ export const ProjectSettingsView: React.FC = () => {
   const [telegramFeedback, setTelegramFeedback] = useState<InlineFeedback | null>(null);
   const [dangerFeedback, setDangerFeedback] = useState<InlineFeedback | null>(null);
   const [isArchiveDialogOpen, setIsArchiveDialogOpen] = useState(false);
+  const [stitchDrafts, setStitchDrafts] = useState<Record<string, string>>({});
+  const [stitchRowErrors, setStitchRowErrors] = useState<Record<string, string>>({});
+  const [stitchRowFeedback, setStitchRowFeedback] = useState<Record<string, InlineFeedback>>({});
+  const [savingStitchRepoId, setSavingStitchRepoId] = useState<string | null>(null);
+  const [copiedStitchRepoId, setCopiedStitchRepoId] = useState<string | null>(null);
 
   const initializedProjectKeyRef = useRef<string>('');
   const initializedSettingsKeyRef = useRef<string>('');
+  const syncedStitchIdsRef = useRef<Record<string, string>>({});
+  const copyTimerRef = useRef<number | null>(null);
+
+  const stitchRepositories = useMemo(() => {
+    const raw = Array.isArray(repositoriesQuery.data) ? repositoriesQuery.data : [];
+    return raw.filter((repo) => isWebOrStitchRepository(repo));
+  }, [repositoriesQuery.data]);
+
+  useEffect(() => {
+    setStitchDrafts((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      for (const repo of stitchRepositories) {
+        const persisted = repo.stitch_project_id ?? '';
+        const lastSynced = syncedStitchIdsRef.current[repo.id];
+        if (lastSynced === undefined || (lastSynced !== persisted && prev[repo.id] === lastSynced)) {
+          next[repo.id] = persisted;
+          syncedStitchIdsRef.current[repo.id] = persisted;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [stitchRepositories]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (project && initializedProjectKeyRef.current !== projectKey) {
@@ -541,6 +597,16 @@ export const ProjectSettingsView: React.FC = () => {
         membership.project_key.toUpperCase() === targetKey && membership.role === 'OWNER',
     );
   }, [profileQuery.isLoading, profileQuery.isError, profileQuery.data, projectKey]);
+
+  const isArchived = project?.status === 'ARCHIVED';
+  const canEditStitchRepos =
+    !profileQuery.isLoading &&
+    canEditRepositoryStitchForProject(
+      profileQuery.data,
+      profileQuery.isError,
+      projectKey,
+      isArchived,
+    );
 
   const isSaving = updateProjectMutation.isPending || updateSettingsMutation.isPending;
   const controlsDisabled = !canEditSettings || isSaving;
@@ -717,6 +783,117 @@ export const ProjectSettingsView: React.FC = () => {
   const handleRetryLoad = () => {
     void projectQuery.refetch();
     void settingsQuery.refetch();
+  };
+
+  const handleSaveRepoStitch = async (repo: ProjectRepository) => {
+    if (!canEditStitchRepos || savingStitchRepoId) return;
+    const draft = stitchDrafts[repo.id] ?? '';
+    const validation = normalizeStitchProjectId(draft);
+    if (validation.error) {
+      setStitchRowErrors((prev) => ({ ...prev, [repo.id]: validation.error! }));
+      return;
+    }
+    setStitchRowErrors((prev) => {
+      const next = { ...prev };
+      delete next[repo.id];
+      return next;
+    });
+    setStitchRowFeedback((prev) => {
+      const next = { ...prev };
+      delete next[repo.id];
+      return next;
+    });
+    setSavingStitchRepoId(repo.id);
+    try {
+      const updated = await updateRepositoryMutation.mutateAsync({
+        repoRef: repo.name,
+        payload: { stitch_project_id: validation.value },
+      });
+      const persisted = updated.stitch_project_id ?? '';
+      syncedStitchIdsRef.current[repo.id] = persisted;
+      setStitchDrafts((prev) => ({ ...prev, [repo.id]: persisted }));
+      setStitchRowFeedback((prev) => ({
+        ...prev,
+        [repo.id]: {
+          kind: 'success',
+          message: persisted
+            ? `Vinculado a ${persisted}.`
+            : 'Repositorio desvinculado de Stitch.',
+        },
+      }));
+    } catch (err) {
+      setStitchRowFeedback((prev) => ({
+        ...prev,
+        [repo.id]: { kind: 'error', message: mapRepositoryStitchError(err) },
+      }));
+    } finally {
+      setSavingStitchRepoId(null);
+    }
+  };
+
+  const handleUnlinkRepoStitch = async (repo: ProjectRepository) => {
+    if (!canEditStitchRepos || savingStitchRepoId || !repo.stitch_project_id) return;
+    setStitchRowErrors((prev) => {
+      const next = { ...prev };
+      delete next[repo.id];
+      return next;
+    });
+    setStitchRowFeedback((prev) => {
+      const next = { ...prev };
+      delete next[repo.id];
+      return next;
+    });
+    setSavingStitchRepoId(repo.id);
+    try {
+      await updateRepositoryMutation.mutateAsync({
+        repoRef: repo.name,
+        payload: { stitch_project_id: null },
+      });
+      syncedStitchIdsRef.current[repo.id] = '';
+      setStitchDrafts((prev) => ({ ...prev, [repo.id]: '' }));
+      setStitchRowFeedback((prev) => ({
+        ...prev,
+        [repo.id]: { kind: 'success', message: 'Repositorio desvinculado de Stitch.' },
+      }));
+    } catch (err) {
+      setStitchRowFeedback((prev) => ({
+        ...prev,
+        [repo.id]: { kind: 'error', message: mapRepositoryStitchError(err) },
+      }));
+    } finally {
+      setSavingStitchRepoId(null);
+    }
+  };
+
+  const handleCopyRepoStitchId = async (repo: ProjectRepository) => {
+    const idToCopy = repo.stitch_project_id?.trim();
+    if (!idToCopy) return;
+    if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+      setStitchRowFeedback((prev) => ({
+        ...prev,
+        [repo.id]: {
+          kind: 'error',
+          message: 'El portapapeles no está disponible en este navegador.',
+        },
+      }));
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(idToCopy);
+      setCopiedStitchRepoId(repo.id);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => setCopiedStitchRepoId(null), 1500);
+    } catch {
+      setStitchRowFeedback((prev) => ({
+        ...prev,
+        [repo.id]: {
+          kind: 'error',
+          message: 'No se pudo copiar el ID al portapapeles.',
+        },
+      }));
+    }
   };
 
   if (projectQuery.isLoading || settingsQuery.isLoading) {
@@ -1000,12 +1177,315 @@ export const ProjectSettingsView: React.FC = () => {
                     </p>
                   ) : (
                     <p className="text-[11px] text-slate-500">
-                      URL http:// o https:// del proyecto canónico en Google Stitch (máx. 500 caracteres, sin espacios ni credenciales).
+                      Campo legado de compatibilidad ([S3]). Para múltiples apps web, gestiona cada{' '}
+                      <span className="font-mono">stitch_project_id</span> en la sección{' '}
+                      <a href="#sec-stitch" className="text-indigo-700 hover:underline">
+                        Aplicaciones Web (Stitch)
+                      </a>
+                      .
                     </p>
                   )}
                 </div>
               </div>
             </Card>
+
+            {/* 1.5 Aplicaciones Web y Proyectos Google Stitch */}
+            {(() => {
+              const linkedCount = stitchRepositories.filter((r) =>
+                Boolean(r.stitch_project_id?.trim()),
+              ).length;
+              const webRowsCount = stitchRepositories.filter((r) => r.repo_type === 'WEB').length;
+              const allRowsAreWeb = webRowsCount === stitchRepositories.length;
+              const countBadgeLabel = allRowsAreWeb
+                ? `${linkedCount} de ${stitchRepositories.length} apps WEB vinculadas`
+                : `${linkedCount} de ${stitchRepositories.length} repositorios vinculados`;
+
+              return (
+                <Card
+                  id="sec-stitch"
+                  data-container="settings-stitch-repositories-card"
+                  className="p-0 overflow-hidden scroll-mt-20"
+                >
+                  <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <span className="w-9 h-9 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
+                        <Palette className="w-4 h-4" aria-hidden="true" />
+                      </span>
+                      <div>
+                        <h2 className="text-lg font-semibold text-slate-900">
+                          Aplicaciones Web y Proyectos Google Stitch
+                        </h2>
+                        <p className="text-xs text-slate-500">
+                          Vincula un <span className="font-mono">stitch_project_id</span> independiente por repositorio web/UI.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!repositoriesQuery.isLoading && !repositoriesQuery.isError && (
+                        <Badge
+                          variant={linkedCount === stitchRepositories.length && stitchRepositories.length > 0 ? 'success' : 'secondary'}
+                          className="text-[11px]"
+                        >
+                          {countBadgeLabel}
+                        </Badge>
+                      )}
+                      <Badge variant="outline" className="text-[11px] bg-slate-50 text-slate-700 border-slate-200">
+                        Editable: OWNER / Admin
+                      </Badge>
+                    </div>
+                  </div>
+
+                  {isArchived && (
+                    <div
+                      role="status"
+                      className="px-6 py-2.5 bg-amber-50 border-b border-amber-200 flex items-center gap-2 text-xs text-amber-900"
+                    >
+                      <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-hidden="true" />
+                      <span>Proyecto archivado en modo solo lectura: los vínculos Stitch no pueden modificarse.</span>
+                    </div>
+                  )}
+
+                  {repositoriesQuery.isLoading ? (
+                    <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                      <span>Cargando repositorios web...</span>
+                    </div>
+                  ) : repositoriesQuery.isError ? (
+                    <div className="p-6 space-y-3">
+                      <FeedbackBanner
+                        feedback={{
+                          kind: 'error',
+                          message: mapRepositoryLoadError(
+                            repositoriesQuery.error,
+                            'los repositorios del proyecto',
+                          ),
+                        }}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void repositoriesQuery.refetch()}
+                      >
+                        Reintentar
+                      </Button>
+                    </div>
+                  ) : stitchRepositories.length === 0 ? (
+                    <div className="p-8 text-center space-y-2">
+                      <p className="text-sm font-medium text-slate-700">
+                        No hay repositorios WEB ni con vínculo Stitch registrados en {project.key}.
+                      </p>
+                      <Link
+                        to={`/projects/${encodeURIComponent(projectKey)}/repositories`}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:underline"
+                      >
+                        <span>Ir al Mapa de Repositorios</span>
+                        <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      </Link>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-200">
+                      {stitchRepositories.map((repo) => {
+                        const rawId = repo.stitch_project_id?.trim() || null;
+                        const rawUrl = repo.stitch_project_url?.trim() || null;
+                        const normalizedBackendUrl = rawUrl
+                          ? normalizeStitchProjectId(rawUrl)
+                          : null;
+                        const hasUnsafeRowUrl = Boolean(
+                          rawUrl &&
+                            (!isSafeExternalHttpUrl(rawUrl) ||
+                              !normalizedBackendUrl ||
+                              normalizedBackendUrl.error !== null),
+                        );
+                        const safeRowUrl =
+                          rawId &&
+                          rawUrl &&
+                          isSafeExternalHttpUrl(rawUrl) &&
+                          normalizedBackendUrl &&
+                          normalizedBackendUrl.error === null
+                            ? normalizedBackendUrl.url
+                            : null;
+                        const draft = stitchDrafts[repo.id] ?? rawId ?? '';
+                        const draftValidation = normalizeStitchProjectId(draft);
+                        const rowError =
+                          stitchRowErrors[repo.id] ??
+                          (draft.trim() ? draftValidation.error : null);
+                        const rowFeedback = stitchRowFeedback[repo.id];
+                        const isRowSaving = savingStitchRepoId === repo.id;
+                        const isUnlinkedWeb = !rawId && repo.repo_type === 'WEB';
+
+                        return (
+                          <div
+                            key={repo.id}
+                            className={`px-6 py-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start ${
+                              isUnlinkedWeb ? 'bg-amber-50/40' : 'bg-white'
+                            }`}
+                          >
+                            <div className="lg:col-span-3 min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono text-xs font-semibold text-slate-900 break-all">
+                                  {repo.name}
+                                </span>
+                                <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700">
+                                  {repo.repo_type}
+                                </span>
+                              </div>
+                              {rawId ? (
+                                <Badge variant="success" className="text-[10px]">
+                                  Vinculado
+                                </Badge>
+                              ) : (
+                                <Badge
+                                  variant={isUnlinkedWeb ? 'warning' : 'secondary'}
+                                  className="text-[10px]"
+                                >
+                                  Sin vincular
+                                </Badge>
+                              )}
+                            </div>
+
+                            <div className="lg:col-span-5 space-y-1.5">
+                              <Input
+                                id={`stitch-repo-${repo.id}`}
+                                type="text"
+                                aria-label={`Stitch Project ID de ${repo.name}`}
+                                maxLength={STITCH_PROJECT_URL_MAX_LENGTH}
+                                value={draft}
+                                disabled={!canEditStitchRepos || isRowSaving}
+                                placeholder="Ej. 3433082274676256234 o https://stitch.withgoogle.com/projects/..."
+                                className="h-9 font-mono text-xs bg-white"
+                                onChange={(e) => {
+                                  const nextVal = e.target.value;
+                                  setStitchDrafts((prev) => ({ ...prev, [repo.id]: nextVal }));
+                                  setStitchRowErrors((prev) => {
+                                    if (!(repo.id in prev)) return prev;
+                                    const next = { ...prev };
+                                    delete next[repo.id];
+                                    return next;
+                                  });
+                                  setStitchRowFeedback((prev) => {
+                                    if (!(repo.id in prev)) return prev;
+                                    const next = { ...prev };
+                                    delete next[repo.id];
+                                    return next;
+                                  });
+                                }}
+                              />
+                              {rowError ? (
+                                <p role="alert" className="text-[11px] font-medium text-red-700">
+                                  {rowError}
+                                </p>
+                              ) : draft.trim() && draftValidation.url ? (
+                                <p className="flex items-center gap-1 font-mono text-[11px] text-indigo-700 break-all">
+                                  <Link2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                  <span>{draftValidation.url}</span>
+                                </p>
+                              ) : isUnlinkedWeb ? (
+                                <p className="text-[11px] text-amber-800">
+                                  Recomendado antes de planificar UI (gate [A4]).
+                                </p>
+                              ) : null}
+                              {hasUnsafeRowUrl && (
+                                <p className="text-[11px] font-medium text-amber-700">
+                                  URL no segura omitida
+                                </p>
+                              )}
+                              {rowFeedback && (
+                                <p
+                                  role={rowFeedback.kind === 'error' ? 'alert' : 'status'}
+                                  className={`text-[11px] font-medium ${
+                                    rowFeedback.kind === 'success'
+                                      ? 'text-emerald-700'
+                                      : 'text-red-700'
+                                  }`}
+                                >
+                                  {rowFeedback.message}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="lg:col-span-4 flex flex-wrap items-center lg:justify-end gap-1.5">
+                              {safeRowUrl && (
+                                <a
+                                  href={safeRowUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  aria-label={`Abrir ${repo.name} en Stitch`}
+                                  className="inline-flex items-center gap-1 h-8 px-2.5 rounded-md border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100"
+                                >
+                                  <span>Abrir</span>
+                                  <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                </a>
+                              )}
+                              {rawId && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  aria-label={`Copiar Stitch ID de ${repo.name}`}
+                                  onClick={() => void handleCopyRepoStitchId(repo)}
+                                  className="h-8 text-xs gap-1 bg-white"
+                                >
+                                  {copiedStitchRepoId === repo.id ? (
+                                    <Check className="w-3 h-3 text-emerald-600" aria-hidden="true" />
+                                  ) : (
+                                    <Copy className="w-3 h-3" aria-hidden="true" />
+                                  )}
+                                  <span>{copiedStitchRepoId === repo.id ? 'Copiado' : 'Copiar'}</span>
+                                </Button>
+                              )}
+                              <Button
+                                type="button"
+                                variant="primary"
+                                size="sm"
+                                disabled={
+                                  !canEditStitchRepos ||
+                                  isRowSaving ||
+                                  Boolean(draft.trim() && draftValidation.error)
+                                }
+                                onClick={() => void handleSaveRepoStitch(repo)}
+                                className="h-8 text-xs gap-1"
+                              >
+                                {isRowSaving && (
+                                  <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                                )}
+                                <span>{rawId ? 'Guardar' : 'Vincular'}</span>
+                              </Button>
+                              {rawId && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={!canEditStitchRepos || isRowSaving}
+                                  onClick={() => void handleUnlinkRepoStitch(repo)}
+                                  className="h-8 text-xs border-red-200 text-red-700 hover:bg-red-50"
+                                >
+                                  Desvincular
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                    <span>
+                      Compatibilidad legado (<span className="font-mono">[S3]</span>):{' '}
+                      <span className="font-mono">projects.stitch_project_url</span> se conserva intacto en{' '}
+                      <a href="#sec-general" className="text-indigo-700 hover:underline">
+                        Identidad y Workspace
+                      </a>
+                      .
+                    </span>
+                    <span className="font-mono px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-700 text-[10px]">
+                      LEGACY
+                    </span>
+                  </div>
+                </Card>
+              );
+            })()}
 
             {/* 2. GitHub y Repositorios */}
             <Card

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { StoryLog } from '../../types';
 import { Button } from '../../components/ui/button';
 import { Textarea } from '../../components/ui/input';
+import { InlineReferenceText } from '../openspec/InlineReferenceText';
 import { MessageSquare, GitCommit, HelpCircle, CheckCircle2 } from 'lucide-react';
 
 interface StoryActivityTimelineProps {
@@ -66,7 +67,9 @@ export const StoryActivityTimeline: React.FC<StoryActivityTimelineProps> = ({ lo
                 <span className="font-semibold text-slate-700">{log.author_type}</span>
                 <span>{new Date(log.created_at).toLocaleString()}</span>
               </div>
-              <div className="text-slate-800">{log.content}</div>
+              <div className="text-slate-800">
+                <InlineReferenceText text={log.content} />
+              </div>
             </div>
           </div>
         ))}

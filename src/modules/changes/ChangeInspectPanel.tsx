@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -23,6 +23,8 @@ import { changesService } from '../../services/changesService';
 import { Change, ChangeArtifact } from '../../types';
 import { OpenSpecArtifactGraph, OpenSpecStageKey } from '../openspec/OpenSpecArtifactGraph';
 import { SafeMarkdownContent } from '../openspec/SafeMarkdownContent';
+import { InlineReferenceText } from '../openspec/InlineReferenceText';
+import { ConstitutionRuleChip } from '../constitution/ConstitutionRuleTooltip';
 import { StoryTaskReadOnlyList } from '../stories/StoryTaskReadOnlyList';
 import { RequestArtifactChangesDialog } from './RequestArtifactChangesDialog';
 import {
@@ -33,8 +35,9 @@ import {
   getOriginBadgeMeta,
   getPhaseBadgeMeta,
   getReviewSummaryMeta,
-  getStoryDeepLinkPath,
+  getStoryDetailPath,
   mapArtifactReviewError,
+  resolveArtifactPanelStage,
 } from './changeFormatters';
 
 export interface ChangeInspectPanelProps {
@@ -43,7 +46,8 @@ export interface ChangeInspectPanelProps {
   canReviewArtifacts: boolean;
   isArchived: boolean;
   readOnlyReason?: string;
-  embeddedInSheet?: boolean;
+  initialPanel?: OpenSpecStageKey;
+  initialArtifactPath?: string;
 }
 
 interface ReviewFeedback {
@@ -271,11 +275,14 @@ export const ChangeInspectPanel: React.FC<ChangeInspectPanelProps> = ({
   canReviewArtifacts,
   isArchived,
   readOnlyReason,
-  embeddedInSheet = false,
+  initialPanel,
+  initialArtifactPath,
 }) => {
   const queryClient = useQueryClient();
-  const [selectedSpecPath, setSelectedSpecPath] = useState<string>('');
-  const [activeStage, setActiveStage] = useState<OpenSpecStageKey | null>('proposal');
+  const [selectedSpecPath, setSelectedSpecPath] = useState<string>(initialArtifactPath || '');
+  const [activeStage, setActiveStage] = useState<OpenSpecStageKey | null>(
+    initialPanel || resolveArtifactPanelStage(initialArtifactPath) || 'proposal',
+  );
   const [busyArtifactId, setBusyArtifactId] = useState<string | null>(null);
   const [requestTarget, setRequestTarget] = useState<ChangeArtifact | null>(null);
   const [feedback, setFeedback] = useState<ReviewFeedback | null>(null);
@@ -284,6 +291,26 @@ export const ChangeInspectPanel: React.FC<ChangeInspectPanelProps> = ({
     () => classifyArtifactsByPanel(change.artifacts || []),
     [change.artifacts],
   );
+
+  useEffect(() => {
+    const normalizedInitial = initialArtifactPath?.replace(/\\/g, '/').trim();
+    if (normalizedInitial) {
+      const matchedSpec = classified.specs.find(
+        (item) => item.rel_path.replace(/\\/g, '/') === normalizedInitial,
+      );
+      if (matchedSpec) {
+        setSelectedSpecPath(matchedSpec.rel_path);
+      }
+    }
+    const targetStage = initialPanel || resolveArtifactPanelStage(normalizedInitial);
+    if (targetStage) {
+      setActiveStage(targetStage);
+      const el = document.getElementById(`panel-${targetStage}`);
+      if (el && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+  }, [change.id, initialPanel, initialArtifactPath, classified.specs]);
 
   const activeSpec = useMemo(() => {
     if (classified.specs.length === 0) return null;
@@ -447,12 +474,16 @@ export const ChangeInspectPanel: React.FC<ChangeInspectPanelProps> = ({
               {change.epic_key && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700 font-medium">
                   <span className="font-mono font-bold">{change.epic_key}</span>
-                  {change.epic_title && <span>· {change.epic_title}</span>}
+                  {change.epic_title && (
+                    <span>
+                      · <InlineReferenceText text={change.epic_title} />
+                    </span>
+                  )}
                 </span>
               )}
               {change.story_key ? (
                 <Link
-                  to={getStoryDeepLinkPath(projectKey, change.story_key)}
+                  to={getStoryDetailPath(projectKey, change.story_key)}
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 font-medium transition"
                 >
                   <span>Detalle Historia {change.story_key}</span>
@@ -492,12 +523,12 @@ export const ChangeInspectPanel: React.FC<ChangeInspectPanelProps> = ({
               <span>Principios citados:</span>
             </span>
             {change.cited_principles.map((principle) => (
-              <span
+              <ConstitutionRuleChip
                 key={principle}
-                className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200"
-              >
-                {principle}
-              </span>
+                code={principle}
+                label={principle}
+                projectKey={projectKey}
+              />
             ))}
           </div>
         )}
@@ -676,10 +707,6 @@ export const ChangeInspectPanel: React.FC<ChangeInspectPanelProps> = ({
       />
     </div>
   );
-
-  if (embeddedInSheet) {
-    return content;
-  }
 
   return <div data-container="change-inspect-sheet">{content}</div>;
 };

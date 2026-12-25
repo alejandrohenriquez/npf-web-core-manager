@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { BookOpen, Copy, Check, Eye, Code, ExternalLink, ShieldCheck } from 'lucide-react';
-import { projectsService } from '../../services/projectsService';
+import { useProjectConstitutionQuery } from '../../hooks/useProjectConstitutionQuery';
+import { ConstitutionReferenceProvider } from '../constitution/ConstitutionReferenceProvider';
+import { SafeMarkdownContent } from '../openspec/SafeMarkdownContent';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 
@@ -20,10 +19,8 @@ export const ProjectConstitutionView: React.FC<ProjectConstitutionViewProps> = (
   const [viewMode, setViewMode] = useState<'rendered' | 'raw'>('rendered');
   const [copied, setCopied] = useState(false);
 
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ['project_constitution', projectKey],
-    queryFn: () => projectsService.getProjectConstitution(projectKey),
-    enabled: !!projectKey,
+  const { data, isLoading, isError } = useProjectConstitutionQuery(projectKey, {
+    category: 'ALL',
   });
 
   if (isLoading) {
@@ -154,9 +151,11 @@ export const ProjectConstitutionView: React.FC<ProjectConstitutionViewProps> = (
             {data.content}
           </pre>
         ) : (
-          <article className="prose prose-slate prose-sm max-w-none">
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{data.content}</ReactMarkdown>
-          </article>
+          <ConstitutionReferenceProvider projectKey={projectKey}>
+            <article className="max-w-none">
+              <SafeMarkdownContent content={data.content} />
+            </article>
+          </ConstitutionReferenceProvider>
         )}
       </div>
     </div>

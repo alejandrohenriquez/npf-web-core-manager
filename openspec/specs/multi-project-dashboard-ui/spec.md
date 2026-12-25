@@ -31,7 +31,7 @@ La vista raíz `/` (`data-container="dashboard-view"`) SHALL consumir `GET /api/
 - **AND** `dashboard-header` no renderiza el botón `Ver N Preguntas`
 
 ### Requirement: Tarjeta ProjectDashboardCard enriquecida y modos de proyecto
-Cada elemento de `dashboard-projects-grid` SHALL renderizarse con `ProjectDashboardCard` (`data-container="project-card"`) utilizando exclusivamente campos reales de `ProjectResponse` (`[D1]`, `[A3]`).
+Cada elemento de `dashboard-projects-grid` SHALL renderizarse con `ProjectDashboardCard` (`data-container="project-card"`) utilizando exclusivamente campos reales de `ProjectResponse` (`[D1]`, `[A3]`, `[A4]`, `[S1]`), incluyendo enlaces Stitch seguros derivados únicamente de `project.stitch_repositories`.
 
 #### Scenario: Proyecto activo con historias y tareas estimadas
 - **GIVEN** un proyecto `ACTIVE` con `repositories_count: 4`, `synced_repositories_count: 4`, `stories_completed_count: 12`, `stories_total_count: 16`, `progress_pct: 75`, `openspec_version: "2.4.1"`, `is_openspec_outdated: false`, `ungrouped_changes_count: 2` y `open_questions_count: 1`
@@ -65,9 +65,15 @@ Cada elemento de `dashboard-projects-grid` SHALL renderizarse con `ProjectDashbo
 - **AND** conserva disponibles los enlaces de lectura hacia `Cockpit`, `Kanban`, `Changes` y `Configuración`
 
 #### Scenario: Ausencia de enlaces externos no respaldados por ProjectResponse
-- **GIVEN** `ProjectResponse` no incluye `github_org` ni `stitch_project_url`
+- **GIVEN** `ProjectResponse` no incluye `github_org` ni entradas válidas en `stitch_repositories`
 - **WHEN** se renderiza la grilla de proyectos
 - **THEN** `project-card` no renderiza enlaces externos simulados a GitHub o Stitch ni dispara peticiones adicionales a `/projects/:projectKey/settings`
+
+#### Scenario: Enlaces Stitch reales desde stitch_repositories y ausencia de enlaces mock
+- **GIVEN** `ProjectResponse` incluye `stitch_repositories` con `p12nt-web-admin` y `p12nt-web-portal` y URLs canónicas HTTPS
+- **WHEN** se renderiza `project-card`
+- **THEN** muestra chips de enlace seguro (`target="_blank" rel="noopener noreferrer"`) únicamente para cada entrada válida de `stitch_repositories` (identificando el repositorio en `title`/`aria-label`)
+- **AND** cuando una entrada contiene una URL insegura (ej. `javascript:...`), no renderiza ningún enlace `<a href>` hacia dicha URL
 
 ### Requirement: Búsqueda, filtros y paginación sobre GET /api/v1/projects
 La sección `dashboard-projects-section` SHALL filtrar y paginar la lista de proyectos enviando los parámetros soportados por `GET /api/v1/projects` (`q`, `openspec_outdated`, `status`, `limit`, `offset`) y leyendo el envelope canónico `PaginatedResponse[ProjectResponse]`.

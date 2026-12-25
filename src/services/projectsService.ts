@@ -21,6 +21,7 @@ import {
   ProjectsSummaryResponse,
   RepositoryDetailResponse,
   RepositoryMapSummaryResponse,
+  RepositoryUpdatePayload,
   TelegramTestResponse,
   Epic,
   RepositoryGraphResponse,
@@ -234,6 +235,32 @@ export const projectsService = {
     const encodedRepo = encodeURIComponent(repoRef);
     return request<RepositoryDetailResponse>(
       `projects/${encodedProject}/repositories/${encodedRepo}`,
+    );
+  },
+
+  updateRepository: async (
+    projectRef: string,
+    repoRef: string,
+    payload: RepositoryUpdatePayload,
+  ): Promise<ProjectRepository> => {
+    const encodedProject = encodeURIComponent(projectRef);
+    const encodedRepo = encodeURIComponent(repoRef);
+    const body: RepositoryUpdatePayload = {};
+    if (Object.prototype.hasOwnProperty.call(payload, 'exclude_from_graph')) {
+      body.exclude_from_graph = payload.exclude_from_graph;
+    }
+    if (Object.prototype.hasOwnProperty.call(payload, 'repo_type')) {
+      body.repo_type = payload.repo_type;
+    }
+    if (Object.prototype.hasOwnProperty.call(payload, 'stitch_project_id')) {
+      body.stitch_project_id = payload.stitch_project_id;
+    }
+    return request<ProjectRepository>(
+      `projects/${encodedProject}/repositories/${encodedRepo}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      },
     );
   },
 

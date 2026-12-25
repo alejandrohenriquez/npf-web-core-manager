@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRealtimeRefetchInterval } from '../modules/realtime/RealtimeEventsContext';
 import { projectsService } from '../services/projectsService';
-import { GitHubSyncRequest, ListRepositoriesParams } from '../types';
+import { GitHubSyncRequest, ListRepositoriesParams, RepositoryUpdatePayload } from '../types';
 
 function hasActiveFilter(params?: ListRepositoriesParams): boolean {
   if (!params) return false;
@@ -88,6 +88,30 @@ export function useSyncRepositoryGitHubMutation(projectKey: string, repoRef: str
       projectsService.syncRepositoryGitHub(projectKey, repoRef, payload),
     onSettled: () => {
       invalidateAfterGitHubSync(queryClient, projectKey);
+    },
+  });
+}
+
+export function useUpdateRepositoryMutation(projectKey: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      repoRef,
+      payload,
+    }: {
+      repoRef: string;
+      payload: RepositoryUpdatePayload;
+    }) => projectsService.updateRepository(projectKey, repoRef, payload),
+    onSuccess: () => {
+      const keys: ReadonlyArray<readonly string[]> = [
+        ['repositories', projectKey],
+        ['repository_detail', projectKey],
+        ['project', projectKey],
+        ['projects'],
+      ];
+      for (const queryKey of keys) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
     },
   });
 }

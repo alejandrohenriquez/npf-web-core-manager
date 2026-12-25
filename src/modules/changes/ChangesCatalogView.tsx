@@ -11,12 +11,10 @@ import {
 } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
-import { Sheet } from '../../components/ui/sheet';
 import {
   useChangesCatalogKpisQuery,
   useChangesCatalogQuery,
 } from '../../hooks/useChangesCatalogQuery';
-import { useChangeDetailQuery } from '../../hooks/useChangeDetailQuery';
 import { useStoriesBoardQuery } from '../../hooks/useStoriesBoardQuery';
 import { useUserProfileQuery } from '../../hooks/useUserProfileQuery';
 import { DEFAULT_CHANGES_LIMIT } from '../../services/changesService';
@@ -25,12 +23,10 @@ import { Change } from '../../types';
 import { ProjectConstitutionView } from '../projects/ProjectConstitutionView';
 import { ProjectRepositoryGraph } from '../projects/ProjectRepositoryGraph';
 import { ProjectRepositoryMatrix } from '../projects/ProjectRepositoryMatrix';
-import { ChangeInspectPanel } from './ChangeInspectPanel';
 import { GroupIntoStoryDialog } from './GroupIntoStoryDialog';
 import { UngroupedChangesTable } from './UngroupedChangesTable';
 import {
   canGroupChangesForProject,
-  canReviewArtifactsForProject,
   mapChangesLoadError,
 } from './changeFormatters';
 
@@ -55,7 +51,6 @@ export const ChangesCatalogView: React.FC<ChangesCatalogViewProps> = ({ projectK
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isGroupDialogOpen, setIsGroupDialogOpen] = useState(false);
-  const [previewChange, setPreviewChange] = useState<Change | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -81,10 +76,6 @@ export const ChangesCatalogView: React.FC<ChangesCatalogViewProps> = ({ projectK
   const catalogQuery = useChangesCatalogQuery(projectKey, catalogParams);
   const kpisQuery = useChangesCatalogKpisQuery(projectKey);
   const profileQuery = useUserProfileQuery();
-
-  const previewRef = previewChange ? previewChange.key || previewChange.id : null;
-  const previewDetailQuery = useChangeDetailQuery(previewRef);
-  const activePreviewChange = previewDetailQuery.data || previewChange;
 
   const projectQuery = useQuery({
     queryKey: ['project', projectKey],
@@ -123,10 +114,6 @@ export const ChangesCatalogView: React.FC<ChangesCatalogViewProps> = ({ projectK
     projectKey,
   );
   const canGroup = !isArchived && !profileQuery.isLoading && canGroupByRole;
-  const canReviewArtifacts =
-    !isArchived &&
-    !profileQuery.isLoading &&
-    canReviewArtifactsForProject(profileQuery.data, profileQuery.isError, projectKey);
 
   const showReadOnlyBanner =
     isArchived || profileQuery.isLoading || profileQuery.isError || !canGroupByRole;
@@ -457,7 +444,6 @@ export const ChangesCatalogView: React.FC<ChangesCatalogViewProps> = ({ projectK
               setSelectedIds(ids);
               setIsGroupDialogOpen(true);
             }}
-            onQuickPreview={(ch) => setPreviewChange(ch)}
             canGroup={canGroup}
             isFetching={catalogQuery.isFetching}
             emptyState={emptyStateNode}
@@ -477,30 +463,6 @@ export const ChangesCatalogView: React.FC<ChangesCatalogViewProps> = ({ projectK
           onGoToRepositories={() => setActiveSubTab('matrix')}
         />
       )}
-
-      {/* Quick Preview Sheet sharing ChangeInspectPanel */}
-      <Sheet
-        open={Boolean(activePreviewChange)}
-        onClose={() => setPreviewChange(null)}
-        containerName="change-inspect-sheet"
-        title={
-          activePreviewChange
-            ? `${activePreviewChange.key ? `${activePreviewChange.key} — ` : ''}${
-                activePreviewChange.change_slug
-              }`
-            : 'Detalle del Change'
-        }
-      >
-        {activePreviewChange && (
-          <ChangeInspectPanel
-            projectKey={projectKey}
-            change={activePreviewChange}
-            canReviewArtifacts={canReviewArtifacts}
-            isArchived={isArchived}
-            embeddedInSheet
-          />
-        )}
-      </Sheet>
 
       <GroupIntoStoryDialog
         open={isGroupDialogOpen}

@@ -160,23 +160,70 @@ export function resolveTaskStatus(task: Pick<TaskItem, 'is_completed' | 'status'
   return 'READY';
 }
 
+export interface ChangeInspectPathOptions {
+  panel?: 'proposal' | 'specs' | 'design' | 'tasks';
+  artifact?: string;
+}
+
+export function resolveArtifactPanelStage(
+  relPath?: string | null,
+): 'proposal' | 'specs' | 'design' | 'tasks' | undefined {
+  if (!relPath) return undefined;
+  const normalized = relPath.replace(/\\/g, '/').trim().toLowerCase();
+  if (!normalized) return undefined;
+  if (normalized === 'proposal.md' || normalized.endsWith('/proposal.md')) {
+    return 'proposal';
+  }
+  if (normalized === 'design.md' || normalized.endsWith('/design.md')) {
+    return 'design';
+  }
+  if (normalized === 'tasks.md' || normalized.endsWith('/tasks.md')) {
+    return 'tasks';
+  }
+  if (
+    normalized.startsWith('specs/') ||
+    normalized.includes('/specs/') ||
+    normalized.endsWith('/spec.md') ||
+    normalized === 'spec.md'
+  ) {
+    return 'specs';
+  }
+  return undefined;
+}
+
 export function getArtifactActionId(
   artifact: Pick<ChangeArtifact, 'artifact_id' | 'rel_path'>,
 ): string {
-  const rawId = artifact.artifact_id?.trim();
-  return rawId ? rawId : artifact.rel_path;
+  const relPath = artifact.rel_path?.trim();
+  if (relPath) return relPath;
+  return artifact.artifact_id?.trim() || '';
 }
 
 export function getChangeInspectPath(
   projectKey: string,
   change: Pick<Change, 'id' | 'key'>,
+  options?: ChangeInspectPathOptions,
 ): string {
   const ref = (change.key && change.key.trim()) || change.id;
-  return `/projects/${encodeURIComponent(projectKey)}/changes/${encodeURIComponent(ref)}`;
+  const basePath = `/projects/${encodeURIComponent(projectKey)}/changes/${encodeURIComponent(ref)}`;
+  const query = new URLSearchParams();
+  if (options?.panel) {
+    query.set('panel', options.panel);
+  }
+  const artifact = options?.artifact?.trim();
+  if (artifact) {
+    query.set('artifact', artifact);
+  }
+  const qs = query.toString();
+  return qs ? `${basePath}?${qs}` : basePath;
+}
+
+export function getStoryDetailPath(projectKey: string, storyKey: string): string {
+  return `/projects/${encodeURIComponent(projectKey)}/stories/${encodeURIComponent(storyKey)}`;
 }
 
 export function getStoryDeepLinkPath(projectKey: string, storyKey: string): string {
-  return `/projects/${encodeURIComponent(projectKey)}?story=${encodeURIComponent(storyKey)}`;
+  return getStoryDetailPath(projectKey, storyKey);
 }
 
 export function classifyArtifactsByPanel(artifacts: ChangeArtifact[] = []): ClassifiedArtifacts {
@@ -486,6 +533,9 @@ export function mapArtifactReviewError(error: unknown): string {
     }
     if (error.status === 404) {
       return 'No se encontró el artefacto o Change solicitado.';
+    }
+    if (error.code === 'AMBIGUOUS_ARTIFACT_ID') {
+      return 'Más de un artefacto coincidió con la referencia enviada. Refresca el Change e intenta nuevamente.';
     }
     if (error.status === 409) {
       return 'El estado del artefacto cambió antes de completar la revisión. Refresca e intenta nuevamente.';

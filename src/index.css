@@ -28,3 +28,136 @@
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
+
+@layer components {
+  .npf-markdown {
+    @apply text-sm leading-relaxed text-slate-700 break-words;
+  }
+
+  .npf-markdown > :first-child {
+    margin-top: 0;
+  }
+
+  .npf-markdown > :last-child {
+    margin-bottom: 0;
+  }
+
+  .npf-markdown h1 {
+    @apply text-lg font-bold text-slate-900 mt-5 mb-2.5 pb-1.5 border-b border-slate-200;
+  }
+
+  .npf-markdown h2 {
+    @apply text-base font-semibold text-slate-900 mt-5 mb-2 pb-1 border-b border-slate-100;
+  }
+
+  .npf-markdown h3 {
+    @apply text-sm font-semibold text-slate-900 mt-4 mb-1.5;
+  }
+
+  .npf-markdown h4 {
+    @apply text-sm font-medium text-slate-800 mt-3 mb-1;
+  }
+
+  .npf-markdown p {
+    @apply my-2.5;
+  }
+
+  .npf-markdown ul {
+    @apply list-disc pl-5 my-2 space-y-1;
+  }
+
+  .npf-markdown ol {
+    @apply list-decimal pl-5 my-2 space-y-1;
+  }
+
+  .npf-markdown li > ul,
+  .npf-markdown li > ol {
+    @apply mt-1 mb-0;
+  }
+
+  .npf-markdown ul ul {
+    list-style-type: circle;
+  }
+
+  .npf-markdown blockquote {
+    @apply border-l-4 border-indigo-300 bg-slate-50/80 pl-3.5 pr-3 py-2 my-3 text-slate-600 rounded-r-md;
+  }
+
+  .npf-markdown blockquote > :first-child {
+    margin-top: 0;
+  }
+
+  .npf-markdown blockquote > :last-child {
+    margin-bottom: 0;
+  }
+
+  .npf-markdown :not(pre) > code {
+    @apply font-mono text-[0.875em] px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200/80;
+  }
+
+  .npf-markdown pre {
+    @apply my-3 rounded-lg bg-slate-900 text-slate-100 font-mono text-xs p-3.5 overflow-x-auto leading-relaxed;
+  }
+
+  .npf-markdown pre code {
+    @apply bg-transparent border-0 p-0 text-inherit;
+  }
+
+  .npf-markdown hr {
+    @apply my-4 border-t border-slate-200;
+  }
+
+  .npf-markdown table {
+    @apply w-full border-collapse text-left text-xs;
+  }
+
+  .npf-markdown thead {
+    @apply bg-slate-100/90;
+  }
+
+  .npf-markdown th {
+    @apply border border-slate-200 px-3 py-2 font-semibold text-slate-800 align-top;
+  }
+
+  .npf-markdown td {
+    @apply border border-slate-200 px-3 py-2 text-slate-700 align-top;
+  }
+
+  .npf-markdown tbody tr:nth-child(even) {
+    @apply bg-slate-50/60;
+  }
+
+  .npf-markdown--compact {
+    @apply text-xs leading-relaxed;
+  }
+
+  .npf-markdown--compact p {
+    @apply my-1.5;
+  }
+
+  .npf-markdown--compact ul,
+  .npf-markdown--compact ol {
+    @apply my-1.5 space-y-0.5;
+  }
+
+  .npf-markdown--compact h1 {
+    @apply text-base mt-4 mb-2;
+  }
+
+  .npf-markdown--compact h2 {
+    @apply text-sm mt-3.5 mb-1.5;
+  }
+
+  .npf-markdown--compact h3,
+  .npf-markdown--compact h4 {
+    @apply text-xs mt-3 mb-1;
+  }
+
+  .npf-markdown--compact blockquote {
+    @apply my-2 py-1.5;
+  }
+
+  .npf-markdown--compact hr {
+    @apply my-3;
+  }
+}
