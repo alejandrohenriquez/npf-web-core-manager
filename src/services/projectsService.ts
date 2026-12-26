@@ -10,6 +10,8 @@ import {
   ListProjectsParams,
   ListRepositoriesParams,
   PaginatedResponse,
+  PipelineMetricsResponse,
+  PipelineTelemetryWindow,
   Project,
   ProjectBootstrapRequest,
   ProjectBootstrapResponse,
@@ -146,6 +148,15 @@ export const projectsService = {
   getProjectDashboard: async (projectRef: string, recentLimit = 10) => {
     return request<ProjectDashboardResponse>(
       `projects/${encodeURIComponent(projectRef)}/dashboard?recent_limit=${recentLimit}`,
+    );
+  },
+
+  getProjectPipelineMetrics: async (
+    projectRef: string,
+    windowDays: PipelineTelemetryWindow = '30',
+  ): Promise<PipelineMetricsResponse> => {
+    return request<PipelineMetricsResponse>(
+      `projects/${encodeURIComponent(projectRef)}/pipeline-metrics?window_days=${encodeURIComponent(windowDays)}`,
     );
   },
 

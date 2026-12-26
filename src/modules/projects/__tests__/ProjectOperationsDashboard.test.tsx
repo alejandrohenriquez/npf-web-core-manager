@@ -19,11 +19,57 @@ import { ApiError } from '../../../services/apiClient';
 import {
   Change,
   DashboardExecutionQueueItem,
+  PipelineMetricsResponse,
   Project,
   ProjectDashboardResponse,
   Story,
   UserProfileResponse,
 } from '../../../types';
+
+function makePipelineMetrics(
+  overrides?: Partial<PipelineMetricsResponse>,
+): PipelineMetricsResponse {
+  return {
+    project_id: 'proj-1',
+    project_key: 'NPF',
+    window_key: '30d',
+    window_days: 30,
+    window_start: '2026-11-25T00:00:00Z',
+    generated_at: '2026-12-25T00:00:00Z',
+    phase_durations: [],
+    retries: {
+      review_retries_total: 0,
+      qa_retries_total: 0,
+      review_rejected_changes_count: 0,
+      qa_rejected_changes_count: 0,
+      review_denominator_changes_count: 0,
+      qa_denominator_changes_count: 0,
+      review_rejection_rate_pct: null,
+      qa_rejection_rate_pct: null,
+    },
+    throughput: {
+      archived_changes_total: 0,
+      archived_changes_prev_window: 0,
+      trend_pct: null,
+      trend_direction: null,
+      by_period: [],
+      by_repository: [],
+      bottleneck: null,
+    },
+    agent_distribution: [],
+    model_distribution: [],
+    active_agents_snapshot: [],
+    data_quality: {
+      total_phase_transitions_in_window: 0,
+      total_story_logs_in_window: 0,
+      story_logs_with_model_count: 0,
+      story_logs_with_agent_count: 0,
+      has_sufficient_phase_data: false,
+      has_model_metadata: false,
+    },
+    ...overrides,
+  };
+}
 
 function makeProject(overrides?: Partial<Project>): Project {
   return {
@@ -631,6 +677,12 @@ describe('ProjectOperationsDashboard', () => {
     const user = userEvent.setup();
     globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.includes('/pipeline-metrics')) {
+        return new Response(JSON.stringify(makePipelineMetrics()), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       if (url.includes('/dashboard')) {
         return new Response(JSON.stringify(makeFullDashboard()), {
           status: 200,
@@ -686,6 +738,7 @@ describe('ProjectOperationsDashboard', () => {
       'cockpit-columns',
       'cockpit-pending-queue-panel',
       'cockpit-recent-closures-panel',
+      'pipeline-telemetry-section',
     ]) {
       expect(container.querySelector(`[data-container="${name}"]`)).not.toBeNull();
     }
@@ -849,6 +902,12 @@ describe('ProjectOperationsDashboard', () => {
 
     globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.includes('/pipeline-metrics')) {
+        return new Response(JSON.stringify(makePipelineMetrics()), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       if (url.includes('/dashboard')) {
         return new Response(JSON.stringify(legacyDashboard), {
           status: 200,
@@ -889,6 +948,12 @@ describe('ProjectOperationsDashboard', () => {
 
     globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.includes('/pipeline-metrics')) {
+        return new Response(JSON.stringify(makePipelineMetrics()), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       if (url.includes('/dashboard')) {
         if (mode === 'loading') {
           return new Promise<Response>((resolve) => {
@@ -949,6 +1014,12 @@ describe('ProjectOperationsDashboard', () => {
   it('redirects ?story= deep link immediately without fetching dashboard or mounting drawers, and navigates directly from ARTIFACT_APPROVAL and Ver Story', async () => {
     const fetchSpy = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.includes('/pipeline-metrics')) {
+        return new Response(JSON.stringify(makePipelineMetrics()), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       if (url.includes('/dashboard')) {
         return new Response(
           JSON.stringify(
@@ -1026,5 +1097,52 @@ describe('ProjectOperationsDashboard', () => {
       expect(screen.getByTestId('search-probe')).toHaveTextContent('/projects/NPF/stories/NPF-34');
       expect(document.querySelector('[data-container="story-detail-sheet"]')).toBeNull();
     });
+  });
+
+  it('keeps Zones 1-4 intact when /pipeline-metrics returns 404 (pre-0.16.0 backend)', async () => {
+    const fetchSpy = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/pipeline-metrics')) {
+        return new Response(JSON.stringify({ detail: 'Not Found' }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/dashboard')) {
+        return new Response(JSON.stringify(makeFullDashboard()), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/users/me')) {
+        return new Response(JSON.stringify(makeProfile()), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify(makeProject()), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    globalThis.fetch = fetchSpy as typeof fetch;
+
+    const { container } = renderCockpit('/projects/NPF');
+    await waitFor(() => {
+      expect(
+        container.querySelector('[data-container="pipeline-telemetry-error-state"]'),
+      ).not.toBeNull();
+    });
+    expect(container.querySelector('[data-container="cockpit-kpis"]')).not.toBeNull();
+    expect(container.querySelector('[data-container="cockpit-columns"]')).not.toBeNull();
+    const errorEl = container.querySelector(
+      '[data-container="pipeline-telemetry-error-state"]',
+    ) as HTMLElement;
+    expect(errorEl).toHaveAttribute('role', 'alert');
+    expect(errorEl).toHaveTextContent('npf-svc-core-manager >= 0.16.0');
+    const telemetryCalls = fetchSpy.mock.calls.filter((call) =>
+      String(call[0]).includes('/pipeline-metrics'),
+    );
+    expect(telemetryCalls).toHaveLength(1);
   });
 });

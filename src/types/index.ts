@@ -1332,3 +1332,111 @@ export interface ProjectBootstrapResponse {
   settings: ProjectSettingsResponse;
   watcher_sync: WatcherSyncStatusResponse;
 }
+
+// --- Pipeline Telemetry Metrics (NPF-53.2) ---
+export type PipelineTelemetryWindow = '7' | '30' | '90' | 'all';
+export type PipelineTelemetryWindowKey = '7d' | '30d' | '90d' | 'all';
+export type PipelineTelemetryPhase = 'PLANNING' | 'APPLYING' | 'VERIFYING';
+export type PipelineBottleneckSeverity = 'INFO' | 'WARNING' | 'CRITICAL';
+
+export interface PhaseDurationMetric {
+  phase: PipelineTelemetryPhase;
+  sample_count: number;
+  avg_seconds: number | null;
+  median_seconds: number | null;
+  avg_hours: number | null;
+  median_hours: number | null;
+  active_count: number;
+}
+
+export interface PipelineRetryMetrics {
+  review_retries_total: number;
+  qa_retries_total: number;
+  review_rejected_changes_count: number;
+  qa_rejected_changes_count: number;
+  review_denominator_changes_count: number;
+  qa_denominator_changes_count: number;
+  review_rejection_rate_pct: number | null;
+  qa_rejection_rate_pct: number | null;
+}
+
+export interface PipelineThroughputPeriodItem {
+  bucket_start: string;
+  label: string;
+  archived_changes_count: number;
+}
+
+export interface PipelineRepositoryMetricsItem {
+  repository_id: string;
+  repository_name: string;
+  repo_type: string;
+  archived_changes_count: number;
+  active_changes_count: number;
+  blocked_changes_count: number;
+  review_retries_total: number;
+  qa_retries_total: number;
+  avg_applying_hours: number | null;
+}
+
+export interface PipelineBottleneckSummary {
+  phase: PipelineTelemetryPhase | null;
+  repository_id: string | null;
+  repository_name: string | null;
+  reason: string;
+  severity: PipelineBottleneckSeverity;
+}
+
+export interface AgentDistributionItem {
+  agent_name: string | null;
+  model: string | null;
+  author_type: string;
+  executions_count: number;
+  share_pct: number;
+}
+
+export interface ModelDistributionItem {
+  model: string | null;
+  is_attributed: boolean;
+  executions_count: number;
+  share_pct: number;
+}
+
+export interface ActiveAgentCountItem {
+  agent_name: string;
+  changes_count: number;
+}
+
+export interface PipelineTelemetryDataQuality {
+  total_phase_transitions_in_window: number;
+  total_story_logs_in_window: number;
+  story_logs_with_model_count: number;
+  story_logs_with_agent_count: number;
+  has_sufficient_phase_data: boolean;
+  has_model_metadata: boolean;
+}
+
+export interface PipelineThroughputMetrics {
+  archived_changes_total: number;
+  archived_changes_prev_window: number | null;
+  trend_pct: number | null;
+  trend_direction: 'UP' | 'DOWN' | 'FLAT' | null;
+  by_period: PipelineThroughputPeriodItem[];
+  by_repository: PipelineRepositoryMetricsItem[];
+  bottleneck: PipelineBottleneckSummary | null;
+}
+
+export interface PipelineMetricsResponse {
+  project_id: string;
+  project_key: string;
+  window_key: PipelineTelemetryWindowKey;
+  window_days: number | null;
+  window_start: string | null;
+  generated_at: string;
+  phase_durations: PhaseDurationMetric[];
+  retries: PipelineRetryMetrics;
+  throughput: PipelineThroughputMetrics;
+  agent_distribution: AgentDistributionItem[];
+  model_distribution: ModelDistributionItem[];
+  active_agents_snapshot: ActiveAgentCountItem[];
+  data_quality: PipelineTelemetryDataQuality;
+}

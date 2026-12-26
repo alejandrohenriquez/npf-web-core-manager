@@ -54,6 +54,7 @@ import {
   groupPendingQueue,
   mapCockpitError,
 } from './cockpitFormatters';
+import { PipelineTelemetrySection } from './PipelineTelemetrySection';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
@@ -2269,6 +2270,9 @@ const ProjectOperationsDashboardContent: React.FC<ProjectOperationsDashboardProp
           </div>
         </Card>
       </div>
+
+      {/* ZONA 5: Telemetría Operativa del Pipeline (NPF-53.2) */}
+      <PipelineTelemetrySection projectKey={dashboard.project_key} />
     </div>
     </ConstitutionReferenceProvider>
   );
