@@ -530,4 +530,115 @@ describe('ChangeInspectView', () => {
       expect(feedback).not.toHaveTextContent('192.168.31.30');
     });
   });
+
+  it('renders read-only change-dependencies-panel for mixed, empty, legacy array, and URL-encoded refs', async () => {
+    // 1. Mixed pending + closed structured dependencies + special ref URL encoding
+    const mixedChange = makeCompleteChange();
+    mixedChange.depends_on_changes = [
+      {
+        id: 'dep-1',
+        key: 'NPF-38.1',
+        change_slug: 'dependency-closure-mode',
+        repository_name: 'npf-svc-core-manager',
+        ref: 'NPF-38.1',
+        phase: 'ARCHIVED',
+        is_closed: true,
+        is_pending: false,
+      },
+      {
+        id: 'dep-2',
+        key: 'NPF-43.1',
+        change_slug: 'watcher-version-endpoint',
+        repository_name: 'npf-watcher',
+        ref: 'NPF-43.1',
+        phase: 'PENDING',
+        is_closed: false,
+        is_pending: true,
+      },
+      {
+        id: 'dep-3',
+        key: null,
+        change_slug: 'add-endpoint',
+        repository_name: 'npf-svc-core-manager',
+        ref: 'npf-svc-core-manager:add-endpoint',
+        phase: 'APPLYING',
+        is_closed: false,
+        is_pending: true,
+      },
+    ];
+    mixedChange.change_dependencies_total = 3;
+    mixedChange.change_dependencies_closed_count = 1;
+    mixedChange.pending_change_dependencies_count = 2;
+
+    vi.spyOn(changesService, 'getChange').mockResolvedValueOnce(mixedChange);
+    const view1 = renderInspectRoute();
+
+    const depsPanel = await waitFor(() => {
+      const el = document.querySelector('[data-container="change-dependencies-panel"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(depsPanel).toHaveTextContent('1/3 cerradas');
+    expect(depsPanel).toHaveTextContent('2 pendientes');
+    expect(within(depsPanel).getByRole('link', { name: 'NPF-38.1' })).toHaveAttribute(
+      'href',
+      '/projects/NPF/changes/NPF-38.1',
+    );
+    expect(within(depsPanel).getByRole('link', { name: 'NPF-43.1' })).toHaveAttribute(
+      'href',
+      '/projects/NPF/changes/NPF-43.1',
+    );
+    expect(
+      within(depsPanel).getByRole('link', { name: 'npf-svc-core-manager:add-endpoint' }),
+    ).toHaveAttribute(
+      'href',
+      '/projects/NPF/changes/npf-svc-core-manager%3Aadd-endpoint',
+    );
+    expect(within(depsPanel).getAllByText('Cerrada')).toHaveLength(1);
+    expect(within(depsPanel).getAllByText('Pendiente')).toHaveLength(2);
+    expect(within(depsPanel).getAllByText('npf-svc-core-manager')).toHaveLength(2);
+    expect(within(depsPanel).getByText('ARCHIVED')).toBeInTheDocument();
+    // Strictly read-only: zero buttons/inputs inside panel
+    expect(within(depsPanel).queryAllByRole('button')).toHaveLength(0);
+    view1.unmount();
+
+    // 2. Empty fallback keeps panel visible
+    const emptyChange = makeCompleteChange();
+    emptyChange.depends_on_changes = [];
+    emptyChange.change_dependencies_total = 0;
+    emptyChange.pending_change_dependencies_count = 0;
+    vi.spyOn(changesService, 'getChange').mockResolvedValueOnce(emptyChange);
+    const view2 = renderInspectRoute();
+    const emptyPanel = await waitFor(() => {
+      const el = document.querySelector('[data-container="change-dependencies-panel"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(emptyPanel).toHaveTextContent('Sin dependencias de Change registradas.');
+    view2.unmount();
+
+    // 3. Transitional legacy string arrays fallback without inventing phase/repo
+    const legacyChange = makeCompleteChange();
+    legacyChange.depends_on_changes = [];
+    legacyChange.pending_change_dependencies = ['NPF-43.1'];
+    legacyChange.closed_change_dependencies = ['NPF-38.1'];
+    vi.spyOn(changesService, 'getChange').mockResolvedValueOnce(legacyChange);
+    renderInspectRoute();
+    const legacyPanel = await waitFor(() => {
+      const el = document.querySelector('[data-container="change-dependencies-panel"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(legacyPanel).toHaveTextContent('1/2 cerradas');
+    expect(legacyPanel).toHaveTextContent('1 pendiente');
+    expect(within(legacyPanel).getByRole('link', { name: 'NPF-43.1' })).toHaveAttribute(
+      'href',
+      '/projects/NPF/changes/NPF-43.1',
+    );
+    expect(within(legacyPanel).getByRole('link', { name: 'NPF-38.1' })).toHaveAttribute(
+      'href',
+      '/projects/NPF/changes/NPF-38.1',
+    );
+    expect(within(legacyPanel).queryByText('npf-svc-core-manager')).not.toBeInTheDocument();
+  });
 });

@@ -31,6 +31,7 @@ export const VISUAL_AUDIT_ROUTES: readonly VisualAuditRouteEntry[] = [
       'dashboard-kpi-questions',
       'dashboard-kpi-projects',
       'dashboard-kpi-openspec',
+      'openspec-version-status-badge',
       'dashboard-kpi-sync',
       'dashboard-projects-section',
       'dashboard-projects-grid',
@@ -136,6 +137,7 @@ export const VISUAL_AUDIT_ROUTES: readonly VisualAuditRouteEntry[] = [
     requiredContainers: [
       'change-inspect-sheet',
       'change-inspect-header',
+      'change-dependencies-panel',
       'openspec-artifact-graph',
       'openspec-proposal-panel',
       'openspec-design-panel',
@@ -157,6 +159,7 @@ export const VISUAL_AUDIT_ROUTES: readonly VisualAuditRouteEntry[] = [
       'repositories-filter-toolbar',
       'repositories-view-toggle',
       'repo-matrix',
+      'openspec-version-status-badge',
     ],
   },
   {
@@ -168,6 +171,7 @@ export const VISUAL_AUDIT_ROUTES: readonly VisualAuditRouteEntry[] = [
     requiredContainers: [
       'repository-detail',
       'repository-detail-header',
+      'openspec-version-status-badge',
       'repository-detail-kpis',
       'repository-detail-changes',
       'repository-detail-stitch-card',

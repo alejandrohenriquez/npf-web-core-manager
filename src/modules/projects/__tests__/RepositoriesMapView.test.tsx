@@ -483,4 +483,60 @@ describe('RepositoriesMapView', () => {
     ).not.toBeInTheDocument();
     expect(within(matrixEl).getAllByText('—').length).toBeGreaterThanOrEqual(1);
   });
+
+  it('renders dedicated OpenSpec column with UP_TO_DATE, OUTDATED, UNKNOWN, and legacy fail-safe UNKNOWN without extra summary fetches', async () => {
+    const summarySpy = vi.spyOn(projectsService, 'getProjectsSummary');
+    vi.mocked(projectsService.getRepositories).mockResolvedValueOnce([
+      {
+        ...makeRepos()[0],
+        id: 'repo-up',
+        name: 'repo-up',
+        openspec_version: '2.4.2',
+        openspec_version_status: 'UP_TO_DATE',
+      },
+      {
+        ...makeRepos()[0],
+        id: 'repo-out',
+        name: 'repo-out',
+        openspec_version: '2.3.0',
+        openspec_version_status: 'OUTDATED',
+      },
+      {
+        ...makeRepos()[0],
+        id: 'repo-unk',
+        name: 'repo-unk',
+        openspec_version: null,
+        openspec_version_status: 'UNKNOWN',
+      },
+      {
+        ...makeRepos()[0],
+        id: 'repo-legacy',
+        name: 'repo-legacy',
+        openspec_version: '2.4.2',
+      },
+    ]);
+
+    renderView('NPF');
+    const matrixEl = (await waitFor(() => {
+      const el = document.querySelector('[data-container="repo-matrix"]');
+      expect(el).toBeInTheDocument();
+      return el!;
+    })) as HTMLElement;
+
+    expect(within(matrixEl).getByRole('columnheader', { name: 'OpenSpec' })).toBeInTheDocument();
+    const badges = Array.from(
+      matrixEl.querySelectorAll('[data-container="openspec-version-status-badge"]'),
+    ) as HTMLElement[];
+    expect(badges).toHaveLength(4);
+    expect(badges[0]).toHaveTextContent('Al día');
+    expect(badges[0].className).toContain('emerald');
+    expect(badges[1]).toHaveTextContent('Desactualizado');
+    expect(badges[1].className).toContain('amber');
+    expect(badges[2]).toHaveTextContent('Sin verificar');
+    expect(badges[2].className).toContain('slate');
+    expect(badges[3]).toHaveTextContent('Sin verificar');
+    expect(within(matrixEl).getAllByText('v2.4.2')).toHaveLength(2);
+    expect(within(matrixEl).getByText('v2.3.0')).toBeInTheDocument();
+    expect(summarySpy).not.toHaveBeenCalled();
+  });
 });

@@ -618,4 +618,52 @@ describe('RepositoryDetailView', () => {
     expect(await screen.findByText(/formato de stitch_project_id no es válido/i)).toBeInTheDocument();
     expect(input.value).toBe('8842109351742091102');
   });
+
+  it('displays openspec-version-status-badge in repository-detail-header with fail-safe UNKNOWN fallback', async () => {
+    vi.mocked(projectsService.getRepositoryDetail).mockResolvedValueOnce(
+      makeDetail({ openspec_version: '2.4.2', openspec_version_status: 'UP_TO_DATE' }),
+    );
+    const v1 = renderDetail();
+    const header1 = (await waitFor(() => {
+      const el = document.querySelector('[data-container="repository-detail-header"]');
+      expect(el).toBeInTheDocument();
+      return el!;
+    })) as HTMLElement;
+    const badge1 = header1.querySelector(
+      '[data-container="openspec-version-status-badge"]',
+    ) as HTMLElement;
+    expect(badge1).toHaveTextContent('OpenSpec v2.4.2 · Al día');
+    expect(badge1.className).toContain('emerald');
+    v1.unmount();
+
+    vi.mocked(projectsService.getRepositoryDetail).mockResolvedValueOnce(
+      makeDetail({ openspec_version: '2.3.0', openspec_version_status: 'OUTDATED' }),
+    );
+    const v2 = renderDetail();
+    const badge2 = (await waitFor(() => {
+      const el = document.querySelector(
+        '[data-container="repository-detail-header"] [data-container="openspec-version-status-badge"]',
+      );
+      expect(el).toBeInTheDocument();
+      return el!;
+    })) as HTMLElement;
+    expect(badge2).toHaveTextContent('OpenSpec v2.3.0 · Desactualizado');
+    expect(badge2.className).toContain('amber');
+    v2.unmount();
+
+    // Legacy omitted openspec_version_status defaults fail-safe to UNKNOWN
+    vi.mocked(projectsService.getRepositoryDetail).mockResolvedValueOnce(
+      makeDetail({ openspec_version: '2.4.2', openspec_version_status: undefined }),
+    );
+    renderDetail();
+    const badge3 = (await waitFor(() => {
+      const el = document.querySelector(
+        '[data-container="repository-detail-header"] [data-container="openspec-version-status-badge"]',
+      );
+      expect(el).toBeInTheDocument();
+      return el!;
+    })) as HTMLElement;
+    expect(badge3).toHaveTextContent('OpenSpec v2.4.2 · Sin verificar');
+    expect(badge3.className).toContain('slate');
+  });
 });

@@ -37,6 +37,11 @@ import {
 } from '../../types';
 import { ProjectRepositoryGraph } from './ProjectRepositoryGraph';
 import {
+  formatOpenSpecVersion,
+  getOpenSpecStatusMeta,
+  resolveRepositoryOpenSpecStatus,
+} from './openspecVersionFormatters';
+import {
   isSafeExternalHttpUrl,
   normalizeStitchProjectId,
 } from './projectValidation';
@@ -687,6 +692,7 @@ export const RepositoriesMapView: React.FC<RepositoriesMapViewProps> = ({ projec
               <tr>
                 <th className="px-4 py-3 whitespace-nowrap">Repositorio</th>
                 <th className="px-4 py-3 whitespace-nowrap">Capa</th>
+                <th className="px-4 py-3 whitespace-nowrap">OpenSpec</th>
                 <th className="px-4 py-3 whitespace-nowrap">Proyecto Stitch</th>
                 <th className="px-4 py-3 whitespace-nowrap">Changes aplicados</th>
                 <th className="px-4 py-3 whitespace-nowrap">Último artefacto</th>
@@ -743,6 +749,29 @@ export const RepositoriesMapView: React.FC<RepositoriesMapViewProps> = ({ projec
                       <Badge variant="secondary" className="font-mono text-[11px]">
                         {repo.repo_type}
                       </Badge>
+                    </td>
+
+                    <td className="px-4 py-3 align-top whitespace-nowrap">
+                      {(() => {
+                        const osStatus = resolveRepositoryOpenSpecStatus(repo);
+                        const osMeta = getOpenSpecStatusMeta(osStatus);
+                        const OsIcon = osMeta.icon;
+                        const osVersion = formatOpenSpecVersion(repo.openspec_version);
+                        return (
+                          <div className="flex flex-col gap-1 items-start">
+                            <span className="font-mono text-xs text-slate-700">
+                              {osVersion ?? '—'}
+                            </span>
+                            <span
+                              data-container="openspec-version-status-badge"
+                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${osMeta.badgeClass}`}
+                            >
+                              <OsIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
+                              <span>{osMeta.label}</span>
+                            </span>
+                          </div>
+                        );
+                      })()}
                     </td>
 
                     <td className="px-4 py-3 align-top whitespace-nowrap">

@@ -196,6 +196,10 @@ describe('ProjectDashboardView', () => {
               open_questions_count: 0,
               blocking_questions_count: 0,
               outdated_projects_count: 0,
+              openspec_version_status: 'UP_TO_DATE',
+              up_to_date_projects_count: 3,
+              partial_projects_count: 0,
+              unknown_projects_count: 0,
             }),
           ),
           { status: 200 },
@@ -211,7 +215,120 @@ describe('ProjectDashboardView', () => {
     });
     expect(screen.queryByRole('link', { name: /Responder/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Ver \d+ Pregunta/ })).not.toBeInTheDocument();
-    expect(within(container.querySelector('[data-container="dashboard-kpi-openspec"]') as HTMLElement).getByText('Al día')).toBeInTheDocument();
+    expect(
+      within(container.querySelector('[data-container="dashboard-kpi-openspec"]') as HTMLElement).getByText(
+        'Al día',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('renders PARTIAL and UNKNOWN openspec_version_status on summary KPI and all 4 project card states without unsupported query params', async () => {
+    const projectUrls: string[] = [];
+    const cards: Project[] = [
+      makeProject({
+        id: 'p-ok',
+        key: 'UP',
+        name: 'Up To Date',
+        openspec_version: '2.4.2',
+        openspec_version_status: 'UP_TO_DATE',
+        openspec_up_to_date_repositories_count: 3,
+        openspec_outdated_repositories_count: 0,
+        openspec_unknown_repositories_count: 0,
+      }),
+      makeProject({
+        id: 'p-out',
+        key: 'OUT',
+        name: 'Outdated Project',
+        openspec_version: '2.3.0',
+        is_openspec_outdated: true,
+        openspec_version_status: 'OUTDATED',
+        openspec_up_to_date_repositories_count: 1,
+        openspec_outdated_repositories_count: 1,
+        openspec_unknown_repositories_count: 0,
+      }),
+      makeProject({
+        id: 'p-part',
+        key: 'PART',
+        name: 'Partial Project',
+        openspec_version: '2.4.2',
+        is_openspec_outdated: false,
+        openspec_version_status: 'PARTIAL',
+        openspec_up_to_date_repositories_count: 2,
+        openspec_outdated_repositories_count: 0,
+        openspec_unknown_repositories_count: 1,
+      }),
+      makeProject({
+        id: 'p-unk',
+        key: 'UNK',
+        name: 'Unknown Project',
+        openspec_version: null,
+        is_openspec_outdated: false,
+        openspec_version_status: 'UNKNOWN',
+        openspec_up_to_date_repositories_count: 0,
+        openspec_outdated_repositories_count: 0,
+        openspec_unknown_repositories_count: 2,
+      }),
+    ];
+
+    globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/projects/summary')) {
+        return new Response(
+          JSON.stringify(
+            makeSummary({
+              target_openspec_version: '2.4.2',
+              outdated_projects_count: 0,
+              partial_projects_count: 1,
+              unknown_projects_count: 2,
+              up_to_date_projects_count: 1,
+              openspec_version_status: 'PARTIAL',
+              openspec_up_to_date_repositories_count: 6,
+              openspec_outdated_repositories_count: 0,
+              openspec_unknown_repositories_count: 3,
+            }),
+          ),
+          { status: 200 },
+        );
+      }
+      projectUrls.push(url);
+      return new Response(JSON.stringify(makePage(cards)), { status: 200 });
+    }) as typeof fetch;
+
+    const { container } = renderDashboard(false);
+
+    await waitFor(() => {
+      expect(container.querySelectorAll('[data-container="project-card"]')).toHaveLength(4);
+    });
+
+    const kpiOpenspec = container.querySelector('[data-container="dashboard-kpi-openspec"]') as HTMLElement;
+    const summaryBadge = kpiOpenspec.querySelector(
+      '[data-container="openspec-version-status-badge"]',
+    ) as HTMLElement;
+    expect(summaryBadge).toHaveTextContent('Parcial');
+    expect(summaryBadge.className).toContain('sky');
+    expect(within(kpiOpenspec).getByText('1 parcial')).toBeInTheDocument();
+    expect(within(kpiOpenspec).getByText('2 sin verif.')).toBeInTheDocument();
+    expect(within(kpiOpenspec).queryByText('Al día')).not.toBeInTheDocument();
+
+    const cardEls = Array.from(container.querySelectorAll('[data-container="project-card"]')) as HTMLElement[];
+    const badges = cardEls.map(
+      (el) => el.querySelector('[data-container="openspec-version-status-badge"]') as HTMLElement,
+    );
+
+    expect(badges[0]).toHaveTextContent('v2.4.2 · Al día');
+    expect(badges[0].className).toContain('emerald');
+    expect(badges[1]).toHaveTextContent('v2.3.0 · Desactualizado');
+    expect(badges[1].className).toContain('amber');
+    expect(badges[2]).toHaveTextContent('v2.4.2 · Parcial · 1 sin verif.');
+    expect(badges[2].className).toContain('sky');
+    expect(badges[2].getAttribute('title')).toMatch(/2 al día · 0 desact\. · 1 sin verif\. \(objetivo: v2\.4\.2\)/);
+    expect(badges[3]).toHaveTextContent('Sin verificar');
+    expect(badges[3].className).toContain('slate');
+
+    // Never send unsupported openspec_version_status param to GET /api/v1/projects
+    for (const url of projectUrls) {
+      expect(new URL(url).searchParams.has('openspec_version_status')).toBe(false);
+    }
   });
 
   it.each([
@@ -327,7 +444,7 @@ describe('ProjectDashboardView', () => {
     expect(within(cardEls[0]).getByText('4 repositorios')).toBeInTheDocument();
     expect(within(cardEls[0]).getByText('12 / 16 (75%)')).toBeInTheDocument();
     expect(within(cardEls[0]).getByText('12 completadas · 4 en curso/pendientes')).toBeInTheDocument();
-    expect(within(cardEls[0]).getByText('v2.4.1 · al día')).toBeInTheDocument();
+    expect(within(cardEls[0]).getByText('v2.4.1 · Al día')).toBeInTheDocument();
     expect(within(cardEls[0]).getByRole('link', { name: /1 pregunta pendiente/ })).toHaveAttribute(
       'href',
       '/questions?project=OD',
@@ -345,7 +462,7 @@ describe('ProjectDashboardView', () => {
     expect(within(cardEls[1]).getByText('0 / 3')).toBeInTheDocument();
     expect(within(cardEls[1]).getByText('Sin tareas estimadas')).toBeInTheDocument();
     expect(within(cardEls[1]).queryByText('Organizar Historias')).not.toBeInTheDocument();
-    expect(within(cardEls[1]).getByText('v2.3.0 · desactualizado')).toBeInTheDocument();
+    expect(within(cardEls[1]).getByText('v2.3.0 · Desactualizado')).toBeInTheDocument();
 
     // stories_total_count === 0 + null version card
     expect(within(cardEls[2]).getByText('Sin historias definidas')).toBeInTheDocument();
@@ -354,7 +471,7 @@ describe('ProjectDashboardView', () => {
       'href',
       '/projects/NEW/changes',
     );
-    expect(within(cardEls[2]).getByText('Sin versión detectada')).toBeInTheDocument();
+    expect(within(cardEls[2]).getByText('Sin verificar')).toBeInTheDocument();
 
     // ARCHIVED read-only card
     expect(within(cardEls[3]).getByText('ARCHIVED · Solo lectura')).toBeInTheDocument();

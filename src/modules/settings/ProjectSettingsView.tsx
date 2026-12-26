@@ -42,6 +42,7 @@ import { ApiError } from '../../services/apiClient';
 import { projectsService } from '../../services/projectsService';
 import {
   ApprovalMode,
+  DependencyClosureMode,
   OpenApiCiValidationMode,
   ProjectRepository,
   ProjectSettingsResponse,
@@ -105,6 +106,40 @@ function normalizeApprovalMode(value: unknown): ApprovalMode {
   return 'REVIEWER_AGENT';
 }
 
+const DEPENDENCY_CLOSURE_MODE_OPTIONS: ReadonlyArray<{
+  value: DependencyClosureMode;
+  label: string;
+  helper: string;
+}> = [
+  {
+    value: 'DONE_ONLY',
+    label: 'Solo completadas o canceladas (DONE_ONLY)',
+    helper:
+      'Por defecto; aplica únicamente a dependencias entre Historias (story_dependencies), considerándolas cerradas en DONE o CANCELLED. No afecta a change_dependencies, que siempre cierran únicamente en ARCHIVED o CANCELLED.',
+  },
+  {
+    value: 'INCLUDE_IN_REVIEW',
+    label: 'Incluir en revisión (INCLUDE_IN_REVIEW)',
+    helper:
+      'Aplica únicamente a dependencias entre Historias (story_dependencies), considerándolas cerradas en DONE, CANCELLED o IN_REVIEW. No afecta a change_dependencies, que siempre cierran únicamente en ARCHIVED o CANCELLED.',
+  },
+];
+
+const VALID_DEPENDENCY_CLOSURE_MODES: ReadonlySet<DependencyClosureMode> = new Set([
+  'DONE_ONLY',
+  'INCLUDE_IN_REVIEW',
+]);
+
+function normalizeDependencyClosureMode(value: unknown): DependencyClosureMode {
+  if (
+    typeof value === 'string' &&
+    VALID_DEPENDENCY_CLOSURE_MODES.has(value as DependencyClosureMode)
+  ) {
+    return value as DependencyClosureMode;
+  }
+  return 'DONE_ONLY';
+}
+
 export interface SettingsFormState {
   github_org: string;
   default_branch: string;
@@ -117,6 +152,7 @@ export interface SettingsFormState {
   min_openspec_coverage_pct: string;
   block_merge_on_open_questions: boolean;
   approval_mode: ApprovalMode;
+  dependency_closure_mode: DependencyClosureMode;
   constitution_template: string;
   webhook_target_url: string;
   alert_human_blockers: boolean;
@@ -168,6 +204,7 @@ function toSettingsFormState(settings: ProjectSettingsResponse): SettingsFormSta
     min_openspec_coverage_pct: String(settings.min_openspec_coverage_pct ?? 80),
     block_merge_on_open_questions: settings.block_merge_on_open_questions,
     approval_mode: normalizeApprovalMode(settings.approval_mode),
+    dependency_closure_mode: normalizeDependencyClosureMode(settings.dependency_closure_mode),
     constitution_template: settings.constitution_template ?? '',
     webhook_target_url: settings.webhook_target_url ?? '',
     alert_human_blockers: settings.alert_human_blockers,
@@ -271,6 +308,14 @@ export function buildSettingsPatchPayload(
     payload.approval_mode = form.approval_mode;
   }
 
+  const initialClosureMode = normalizeDependencyClosureMode(initial.dependency_closure_mode);
+  if (!VALID_DEPENDENCY_CLOSURE_MODES.has(form.dependency_closure_mode)) {
+    errors.dependency_closure_mode =
+      'El modo de cierre de dependencias seleccionado no es válido. Elige DONE_ONLY o INCLUDE_IN_REVIEW.';
+  } else if (form.dependency_closure_mode !== initialClosureMode) {
+    payload.dependency_closure_mode = form.dependency_closure_mode;
+  }
+
   const constitutionTemplate = form.constitution_template.trim() || null;
   if (constitutionTemplate !== (initial.constitution_template ?? null)) {
     payload.constitution_template = constitutionTemplate;
@@ -364,7 +409,7 @@ function mapSaveSettingsError(error: unknown): string {
       return 'No tienes permisos de propietario (OWNER) para modificar la configuración de este proyecto.';
     }
     if (error.code === 'VALIDATION_ERROR' || error.status === 422) {
-      return 'Algunos valores no son válidos. Revisa el Chat ID (máx. 120 caracteres), la URL de webhook (http/https), la rama por defecto, el modo de aprobación y el porcentaje de cobertura (0–100).';
+      return 'Algunos valores no son válidos. Revisa el Chat ID (máx. 120 caracteres), la URL de webhook (http/https), la rama por defecto, el modo de aprobación, el modo de cierre de dependencias y el porcentaje de cobertura (0–100).';
     }
     return 'No se pudo guardar la configuración del proyecto. Verifica los datos e intenta nuevamente.';
   }
@@ -493,6 +538,7 @@ export const ProjectSettingsView: React.FC = () => {
     min_openspec_coverage_pct: '80',
     block_merge_on_open_questions: true,
     approval_mode: 'REVIEWER_AGENT',
+    dependency_closure_mode: 'DONE_ONLY',
     constitution_template: '',
     webhook_target_url: '',
     alert_human_blockers: true,
@@ -1779,6 +1825,55 @@ export const ProjectSettingsView: React.FC = () => {
                           APPROVAL_MODE_OPTIONS[1]
                         ).helper
                       }
+                    </p>
+                  )}
+                </div>
+
+                <div className="sm:col-span-2 space-y-1.5">
+                  <label
+                    htmlFor="dependency-closure-mode"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Modo de cierre de dependencias entre Historias
+                  </label>
+                  <select
+                    id="dependency-closure-mode"
+                    name="dependency_closure_mode"
+                    value={form.dependency_closure_mode}
+                    disabled={controlsDisabled || isArchived}
+                    onChange={(e) => {
+                      clearFieldError('dependency_closure_mode');
+                      setForm((prev) => ({
+                        ...prev,
+                        dependency_closure_mode: e.target.value as DependencyClosureMode,
+                      }));
+                    }}
+                    className="flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {DEPENDENCY_CLOSURE_MODE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  {fieldErrors.dependency_closure_mode ? (
+                    <p role="alert" className="text-xs text-red-700 font-medium">
+                      {fieldErrors.dependency_closure_mode}
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-slate-500">
+                      {
+                        (
+                          DEPENDENCY_CLOSURE_MODE_OPTIONS.find(
+                            (opt) => opt.value === form.dependency_closure_mode,
+                          ) ?? DEPENDENCY_CLOSURE_MODE_OPTIONS[0]
+                        ).helper
+                      }
+                    </p>
+                  )}
+                  {isArchived && (
+                    <p className="text-[11px] text-amber-800 font-medium">
+                      Proyecto archivado en modo solo lectura: esta política no puede modificarse.
                     </p>
                   )}
                 </div>

@@ -6,6 +6,9 @@ export interface ProjectStitchRepositorySummary {
   stitch_project_url: string;
 }
 
+export type OpenSpecVersionStatus = 'UP_TO_DATE' | 'OUTDATED' | 'PARTIAL' | 'UNKNOWN';
+export type RepositoryOpenSpecVersionStatus = 'UP_TO_DATE' | 'OUTDATED' | 'UNKNOWN';
+
 export interface Project {
   id: string;
   key: string;
@@ -30,6 +33,10 @@ export interface Project {
   stories_total_count?: number;
   openspec_version?: string | null;
   is_openspec_outdated?: boolean;
+  openspec_version_status?: OpenSpecVersionStatus;
+  openspec_up_to_date_repositories_count?: number;
+  openspec_outdated_repositories_count?: number;
+  openspec_unknown_repositories_count?: number;
   last_synced_at?: string | null;
   created_at: string;
   updated_at: string;
@@ -47,6 +54,13 @@ export interface ProjectsSummaryResponse {
   stories_completed_count: number;
   stories_total_count: number;
   outdated_projects_count: number;
+  openspec_version_status?: OpenSpecVersionStatus;
+  openspec_up_to_date_repositories_count?: number;
+  openspec_outdated_repositories_count?: number;
+  openspec_unknown_repositories_count?: number;
+  up_to_date_projects_count?: number;
+  partial_projects_count?: number;
+  unknown_projects_count?: number;
   target_openspec_version: string | null;
   last_sync_at: string | null;
   watcher_status: WatcherHealthStatus;
@@ -222,6 +236,7 @@ export interface ProjectRepository {
   specs_inventory: string[];
   coverage_pct?: number | null;
   openspec_version?: string | null;
+  openspec_version_status?: RepositoryOpenSpecVersionStatus;
   last_scanned_at?: string | null;
   applied_changes?: AppliedChangesSummary;
   recent_applied_changes?: AppliedChangeBrief[];
@@ -354,6 +369,19 @@ export interface TaskItem {
 
 export type ApprovalMode = 'HUMAN' | 'REVIEWER_AGENT' | 'AUTO_POLICY';
 
+export type DependencyClosureMode = 'DONE_ONLY' | 'INCLUDE_IN_REVIEW';
+
+export interface ChangeDependencyItem {
+  id: string;
+  key?: string | null;
+  change_slug: string;
+  repository_name?: string | null;
+  ref: string;
+  phase: string;
+  is_closed: boolean;
+  is_pending: boolean;
+}
+
 export type ArtifactApprovalSource =
   | 'HUMAN_WEB'
   | 'REVIEWER_AGENT'
@@ -420,6 +448,13 @@ export interface Change {
   openspec_version?: string | null;
   synced_at?: string;
   completed_at?: string | null;
+  depends_on_changes?: ChangeDependencyItem[];
+  depends_on_change_refs?: string[];
+  change_dependencies_total?: number;
+  change_dependencies_closed_count?: number;
+  pending_change_dependencies_count?: number;
+  pending_change_dependencies?: string[];
+  closed_change_dependencies?: string[];
   artifacts?: ChangeArtifact[];
   tasks?: TaskItem[];
 }
@@ -746,6 +781,7 @@ export interface NextWorkResponse {
   project_key: string;
   eligible: boolean;
   require_approval: boolean;
+  dependency_closure_mode?: DependencyClosureMode;
   selection_reason?: string | null;
   message: string;
   selected: NextWorkCandidate | null;
@@ -1120,6 +1156,7 @@ export interface ProjectSettingsResponse {
   min_openspec_coverage_pct: number;
   block_merge_on_open_questions: boolean;
   approval_mode: ApprovalMode;
+  dependency_closure_mode?: DependencyClosureMode;
   constitution_template: string | null;
   webhook_target_url: string | null;
   has_webhook_hmac_secret: boolean;
@@ -1148,6 +1185,7 @@ export interface ProjectSettingsUpdate {
   min_openspec_coverage_pct?: number;
   block_merge_on_open_questions?: boolean;
   approval_mode?: ApprovalMode;
+  dependency_closure_mode?: DependencyClosureMode;
   constitution_template?: string | null;
   webhook_target_url?: string | null;
   webhook_hmac_secret?: string | null;

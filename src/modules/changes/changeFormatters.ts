@@ -218,6 +218,120 @@ export function getChangeInspectPath(
   return qs ? `${basePath}?${qs}` : basePath;
 }
 
+export function getChangeDependencyPath(projectKey: string, ref: string): string {
+  return `/projects/${encodeURIComponent(projectKey)}/changes/${encodeURIComponent(ref)}`;
+}
+
+export interface NormalizedChangeDependency {
+  ref: string;
+  key: string | null;
+  change_slug: string | null;
+  repository_name: string | null;
+  phase: string | null;
+  is_closed: boolean;
+  is_pending: boolean;
+  is_legacy: boolean;
+}
+
+export interface NormalizedChangeDependenciesSummary {
+  items: NormalizedChangeDependency[];
+  total: number;
+  closedCount: number;
+  pendingCount: number;
+}
+
+export function normalizeChangeDependencies(
+  change: Partial<
+    Pick<
+      Change,
+      | 'depends_on_changes'
+      | 'pending_change_dependencies'
+      | 'closed_change_dependencies'
+      | 'change_dependencies_total'
+      | 'change_dependencies_closed_count'
+      | 'pending_change_dependencies_count'
+    >
+  >,
+): NormalizedChangeDependenciesSummary {
+  const structured = Array.isArray(change.depends_on_changes) ? change.depends_on_changes : [];
+  let items: NormalizedChangeDependency[] = [];
+  let usedLegacyFallback = false;
+
+  if (structured.length > 0) {
+    items = structured
+      .map((item) => {
+        const ref = (item.ref || item.key || item.change_slug || item.id || '').trim();
+        if (!ref) return null;
+        const isClosed = Boolean(item.is_closed);
+        const isPending = typeof item.is_pending === 'boolean' ? item.is_pending : !isClosed;
+        return {
+          ref,
+          key: item.key?.trim() || null,
+          change_slug: item.change_slug?.trim() || null,
+          repository_name: item.repository_name?.trim() || null,
+          phase: item.phase?.trim() || null,
+          is_closed: isClosed,
+          is_pending: isPending,
+          is_legacy: false,
+        };
+      })
+      .filter((entry): entry is NormalizedChangeDependency => entry !== null);
+  } else {
+    const seen = new Set<string>();
+    const pushLegacy = (rawRef: string, isClosed: boolean) => {
+      const ref = rawRef.trim();
+      if (!ref || seen.has(ref)) return;
+      seen.add(ref);
+      items.push({
+        ref,
+        key: null,
+        change_slug: null,
+        repository_name: null,
+        phase: null,
+        is_closed: isClosed,
+        is_pending: !isClosed,
+        is_legacy: true,
+      });
+    };
+
+    const closedRefs = Array.isArray(change.closed_change_dependencies)
+      ? change.closed_change_dependencies
+      : [];
+    const pendingRefs = Array.isArray(change.pending_change_dependencies)
+      ? change.pending_change_dependencies
+      : [];
+
+    for (const ref of closedRefs) {
+      if (typeof ref === 'string') pushLegacy(ref, true);
+    }
+    for (const ref of pendingRefs) {
+      if (typeof ref === 'string') pushLegacy(ref, false);
+    }
+    usedLegacyFallback = items.length > 0;
+  }
+
+  const derivedTotal = items.length;
+  const derivedClosed = items.filter((item) => item.is_closed).length;
+  const derivedPending = items.filter((item) => item.is_pending).length;
+
+  const resolveCount = (backendVal: number | undefined, derivedVal: number): number => {
+    if (typeof backendVal === 'number' && Number.isFinite(backendVal)) {
+      if (usedLegacyFallback && derivedVal > 0 && backendVal === 0) {
+        return derivedVal;
+      }
+      return backendVal;
+    }
+    return derivedVal;
+  };
+
+  return {
+    items,
+    total: resolveCount(change.change_dependencies_total, derivedTotal),
+    closedCount: resolveCount(change.change_dependencies_closed_count, derivedClosed),
+    pendingCount: resolveCount(change.pending_change_dependencies_count, derivedPending),
+  };
+}
+
 export function getStoryDetailPath(projectKey: string, storyKey: string): string {
   return `/projects/${encodeURIComponent(projectKey)}/stories/${encodeURIComponent(storyKey)}`;
 }

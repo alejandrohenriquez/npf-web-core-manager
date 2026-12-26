@@ -2,8 +2,6 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import {
   Activity,
-  AlertTriangle,
-  CheckCircle2,
   ExternalLink,
   GitBranch,
   HelpCircle,
@@ -16,16 +14,17 @@ import { Card } from '../../components/ui/card';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import { Project } from '../../types';
+import {
+  formatOpenSpecCountsTooltip,
+  formatOpenSpecVersion,
+  getOpenSpecStatusMeta,
+  resolveProjectOpenSpecStatus,
+} from './openspecVersionFormatters';
 import { isSafeExternalHttpUrl, normalizeStitchProjectId } from './projectValidation';
 
 interface ProjectDashboardCardProps {
   project: Project;
   targetOpenspecVersion?: string | null;
-}
-
-function formatVersion(version: string): string {
-  const trimmed = version.trim();
-  return trimmed.startsWith('v') ? trimmed : `v${trimmed}`;
 }
 
 function formatStitchChipLabel(repositoryName: string): string {
@@ -58,12 +57,21 @@ export const ProjectDashboardCard: React.FC<ProjectDashboardCardProps> = ({
   const roundedPct = Math.round(clampedPct);
   const remainingStories = Math.max(0, storiesTotal - storiesCompleted);
 
-  const openspecLabel = project.openspec_version
-    ? formatVersion(project.openspec_version)
-    : null;
-  const targetLabel = targetOpenspecVersion
-    ? formatVersion(targetOpenspecVersion)
-    : null;
+  const openspecLabel = formatOpenSpecVersion(project.openspec_version);
+  const openspecStatus = resolveProjectOpenSpecStatus(project);
+  const openspecMeta = getOpenSpecStatusMeta(openspecStatus);
+  const OpenSpecIcon = openspecMeta.icon;
+  const openspecTooltip = formatOpenSpecCountsTooltip({
+    upToDate: project.openspec_up_to_date_repositories_count,
+    outdated: project.openspec_outdated_repositories_count,
+    unknown: project.openspec_unknown_repositories_count,
+    targetVersion: targetOpenspecVersion,
+  });
+  const unknownReposCount = project.openspec_unknown_repositories_count ?? 0;
+  const unknownSuffix =
+    openspecStatus === 'PARTIAL' && unknownReposCount > 0
+      ? ` · ${unknownReposCount} sin verif.`
+      : '';
 
   const safeStitchLinks = (project.stitch_repositories ?? []).flatMap((item) => {
     const rawId = item.stitch_project_id?.trim();
@@ -306,28 +314,19 @@ export const ProjectDashboardCard: React.FC<ProjectDashboardCardProps> = ({
           </Link>
         </div>
 
-        <div className="flex items-center justify-between font-mono text-xs text-slate-500">
+        <div className="flex items-center justify-between gap-2 font-mono text-xs text-slate-500">
           <span>OpenSpec</span>
-          {!openspecLabel ? (
-            <span className="text-slate-500">Sin versión detectada</span>
-          ) : project.is_openspec_outdated ? (
-            <span
-              className="inline-flex items-center gap-1 text-amber-700 font-medium"
-              title={
-                targetLabel
-                  ? `Versión desactualizada (objetivo: ${targetLabel})`
-                  : 'Versión OpenSpec desactualizada'
-              }
-            >
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>{openspecLabel} · desactualizado</span>
+          <span
+            data-container="openspec-version-status-badge"
+            title={openspecTooltip}
+            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${openspecMeta.badgeClass}`}
+          >
+            <OpenSpecIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
+            <span>
+              {openspecLabel ? `${openspecLabel} · ${openspecMeta.label}` : openspecMeta.label}
+              {unknownSuffix}
             </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 text-emerald-700">
-              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>{openspecLabel} · al día</span>
-            </span>
-          )}
+          </span>
         </div>
       </div>
     </Card>

@@ -20,6 +20,12 @@ import { useAuth } from '../auth/AuthContext';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { ProjectDashboardCard } from './ProjectDashboardCard';
+import {
+  formatOpenSpecCountsTooltip,
+  formatOpenSpecVersion,
+  getOpenSpecStatusMeta,
+  resolveSummaryOpenSpecStatus,
+} from './openspecVersionFormatters';
 
 const PAGE_SIZE = 50;
 const SEARCH_DEBOUNCE_MS = 250;
@@ -145,6 +151,19 @@ export const ProjectDashboardView: React.FC = () => {
   const storiesCompletedCount = summary?.stories_completed_count ?? 0;
   const storiesRemainingCount = Math.max(0, storiesTotalCount - storiesCompletedCount);
   const watcherMeta = getWatcherMeta(summary?.watcher_status);
+  const summaryOpenSpecStatus = summary ? resolveSummaryOpenSpecStatus(summary) : 'UNKNOWN';
+  const summaryOpenSpecMeta = getOpenSpecStatusMeta(summaryOpenSpecStatus);
+  const SummaryOpenSpecIcon = summaryOpenSpecMeta.icon;
+  const summaryOpenSpecTooltip = summary
+    ? formatOpenSpecCountsTooltip({
+        upToDate: summary.openspec_up_to_date_repositories_count,
+        outdated: summary.openspec_outdated_repositories_count,
+        unknown: summary.openspec_unknown_repositories_count,
+        targetVersion: summary.target_openspec_version,
+      })
+    : undefined;
+  const partialProjectsCount = summary?.partial_projects_count ?? 0;
+  const unknownProjectsCount = summary?.unknown_projects_count ?? 0;
 
   const rangeStart = total === 0 ? 0 : offset + 1;
   const rangeEnd = Math.min(offset + projects.length, total);
@@ -351,20 +370,45 @@ export const ProjectDashboardView: React.FC = () => {
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   OpenSpec Global
                 </span>
-                <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
                   <span className="text-sm font-semibold text-slate-900 tabular-nums">
                     {summary.synced_repositories_count} / {summary.connected_repositories_count}
                   </span>
-                  {summary.outdated_projects_count > 0 ? (
-                    <span className="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-200 text-amber-800 font-mono text-[11px] font-medium">
-                      {summary.outdated_projects_count} desact.
-                    </span>
-                  ) : (
-                    <span className="text-xs font-medium text-emerald-700">Al día</span>
-                  )}
+                  <span
+                    data-container="openspec-version-status-badge"
+                    title={summaryOpenSpecTooltip}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold ${summaryOpenSpecMeta.badgeClass}`}
+                  >
+                    <SummaryOpenSpecIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span>{summaryOpenSpecMeta.label}</span>
+                  </span>
                 </div>
-                <p className="text-xs font-mono text-slate-500 mt-0.5">
-                  Objetivo: {formatVersionLabel(summary.target_openspec_version)}
+                {(summary.outdated_projects_count > 0 ||
+                  partialProjectsCount > 0 ||
+                  unknownProjectsCount > 0) && (
+                  <div className="flex flex-wrap items-center gap-1 mt-1">
+                    {summary.outdated_projects_count > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-mono text-[10px] font-medium">
+                        {summary.outdated_projects_count} desact.
+                      </span>
+                    )}
+                    {partialProjectsCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-700 font-mono text-[10px] font-medium">
+                        {partialProjectsCount} parcial
+                      </span>
+                    )}
+                    {unknownProjectsCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-600 font-mono text-[10px] font-medium">
+                        {unknownProjectsCount} sin verif.
+                      </span>
+                    )}
+                  </div>
+                )}
+                <p
+                  className="text-xs font-mono text-slate-500 mt-0.5"
+                  title={summaryOpenSpecTooltip}
+                >
+                  Objetivo: {formatOpenSpecVersion(summary.target_openspec_version) ?? '—'}
                 </p>
               </div>
             </div>

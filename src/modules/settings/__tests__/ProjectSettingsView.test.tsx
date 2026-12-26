@@ -363,6 +363,8 @@ describe('buildSettingsPatchPayload validation & length limits', () => {
       min_openspec_coverage_pct: '80',
       block_merge_on_open_questions: true,
       approval_mode: 'INVALID_MODE' as SettingsFormState['approval_mode'],
+      dependency_closure_mode:
+        'INVALID_CLOSURE' as SettingsFormState['dependency_closure_mode'],
       constitution_template: 'CONSTITUTION-BASE',
       webhook_target_url: `https://example.com/${'c'.repeat(500)}`,
       alert_human_blockers: true,
@@ -388,6 +390,7 @@ describe('buildSettingsPatchPayload validation & length limits', () => {
     expect(result.errors.webhook_hmac_secret).toMatch(/512/);
     expect(result.errors.telegram_bot_token).toMatch(/512/);
     expect(result.errors.approval_mode).toMatch(/HUMAN, REVIEWER_AGENT o AUTO_POLICY/);
+    expect(result.errors.dependency_closure_mode).toMatch(/DONE_ONLY o INCLUDE_IN_REVIEW/);
     expect(result.hasChanges).toBe(false);
   });
 });
@@ -900,6 +903,7 @@ describe('ProjectSettingsView', () => {
       expect(screen.getByLabelText('Nombre del proyecto')).toBeDisabled();
       expect(screen.getByLabelText(/URL de proyecto Stitch/i)).toBeDisabled();
       expect(screen.getByLabelText('Modo de aprobación de artefactos')).toBeDisabled();
+      expect(screen.getByLabelText('Modo de cierre de dependencias entre Historias')).toBeDisabled();
       expect(screen.getByLabelText('Canal o Chat ID de Telegram')).toBeDisabled();
       expect(screen.getByLabelText('Bot Token (Telegram Bot API)')).toBeDisabled();
       expect(screen.getByTestId('tg-bot-token-masked-preview')).toHaveTextContent('7194••••mX2p');
@@ -972,6 +976,111 @@ describe('ProjectSettingsView', () => {
     expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Probar envío' })).toBeDisabled();
     expect(screen.getByLabelText('Modo de aprobación de artefactos')).toBeDisabled();
+    expect(screen.getByLabelText('Modo de cierre de dependencias entre Historias')).toBeDisabled();
+  });
+
+  it('loads persisted dependency_closure_mode, omits when unchanged, updates DONE_ONLY/INCLUDE_IN_REVIEW without null, handles legacy fallback, and blocks ARCHIVED', async () => {
+    const user = userEvent.setup();
+    const fetchMock = mockStandardRoutes({
+      settings: makeSettings({ dependency_closure_mode: 'INCLUDE_IN_REVIEW' }),
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    const { container, unmount } = renderSettingsRoute();
+    const openspecCard = await waitFor(() => {
+      const el = container.querySelector('[data-container="settings-openspec-card"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+
+    const closureSelect = within(openspecCard).getByLabelText(
+      'Modo de cierre de dependencias entre Historias',
+    ) as HTMLSelectElement;
+    expect(closureSelect.id).toBe('dependency-closure-mode');
+    expect(closureSelect.name).toBe('dependency_closure_mode');
+    expect(closureSelect.value).toBe('INCLUDE_IN_REVIEW');
+    expect(within(openspecCard).getByText(/story_dependencies/i)).toBeInTheDocument();
+    expect(within(openspecCard).getByText(/No afecta a change_dependencies/i)).toBeInTheDocument();
+
+    // Unchanged field omitted when editing only default_branch
+    const branchInput = screen.getByLabelText('Rama principal por defecto');
+    await user.clear(branchInput);
+    await user.type(branchInput, 'develop');
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => {
+      expect(screen.getByText('Cambios guardados')).toBeInTheDocument();
+    });
+    const firstPatch = fetchMock.mock.calls.filter(
+      ([url, init]) => String(url).endsWith('/projects/NPF/settings') && init?.method === 'PATCH',
+    )[0];
+    const firstBody = JSON.parse(String(firstPatch[1]?.body)) as Record<string, unknown>;
+    expect(firstBody).toEqual({ default_branch: 'develop' });
+    expect(firstBody).not.toHaveProperty('dependency_closure_mode');
+
+    // Update INCLUDE_IN_REVIEW -> DONE_ONLY (non-null)
+    await user.selectOptions(closureSelect, 'DONE_ONLY');
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url, init]) => String(url).endsWith('/projects/NPF/settings') && init?.method === 'PATCH',
+        ),
+      ).toHaveLength(2);
+    });
+    const secondPatch = fetchMock.mock.calls.filter(
+      ([url, init]) => String(url).endsWith('/projects/NPF/settings') && init?.method === 'PATCH',
+    )[1];
+    expect(JSON.parse(String(secondPatch[1]?.body))).toEqual({
+      dependency_closure_mode: 'DONE_ONLY',
+    });
+    expect(closureSelect.value).toBe('DONE_ONLY');
+
+    // Update DONE_ONLY -> INCLUDE_IN_REVIEW (non-null)
+    await user.selectOptions(closureSelect, 'INCLUDE_IN_REVIEW');
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url, init]) => String(url).endsWith('/projects/NPF/settings') && init?.method === 'PATCH',
+        ),
+      ).toHaveLength(3);
+    });
+    const thirdPatch = fetchMock.mock.calls.filter(
+      ([url, init]) => String(url).endsWith('/projects/NPF/settings') && init?.method === 'PATCH',
+    )[2];
+    expect(JSON.parse(String(thirdPatch[1]?.body))).toEqual({
+      dependency_closure_mode: 'INCLUDE_IN_REVIEW',
+    });
+    unmount();
+
+    // Legacy response omitting dependency_closure_mode defaults safely to DONE_ONLY
+    const legacySettings = makeSettings() as unknown as Record<string, unknown>;
+    delete legacySettings.dependency_closure_mode;
+    globalThis.fetch = mockStandardRoutes({
+      settings: legacySettings as unknown as ProjectSettingsResponse,
+    }) as typeof fetch;
+    const legacyView = renderSettingsRoute();
+    const fallbackSelect = (await screen.findByLabelText(
+      'Modo de cierre de dependencias entre Historias',
+    )) as HTMLSelectElement;
+    expect(fallbackSelect.value).toBe('DONE_ONLY');
+    legacyView.unmount();
+
+    // ARCHIVED project disables #dependency-closure-mode even for OWNER
+    const archivedFetch = mockStandardRoutes({
+      project: makeProject({ status: 'ARCHIVED' }),
+      profile: makeProfile({ role: 'OWNER' }),
+    });
+    globalThis.fetch = archivedFetch as typeof fetch;
+    renderSettingsRoute();
+    const archivedSelect = (await screen.findByLabelText(
+      'Modo de cierre de dependencias entre Historias',
+    )) as HTMLSelectElement;
+    expect(archivedSelect).toBeDisabled();
+    expect(
+      screen.getByText(/Proyecto archivado en modo solo lectura: esta política no puede modificarse/i),
+    ).toBeInTheDocument();
+    expect(archivedFetch.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
   });
 
   it('loads persisted approval_mode, omits when unchanged, updates HUMAN/REVIEWER_AGENT/AUTO_POLICY, and falls back when omitted', async () => {

@@ -35,6 +35,11 @@ import { useUserProfileQuery } from '../../hooks/useUserProfileQuery';
 import { projectsService } from '../../services/projectsService';
 import { Change, RepositoryPublishedArtifact } from '../../types';
 import {
+  formatOpenSpecVersion,
+  getOpenSpecStatusMeta,
+  resolveRepositoryOpenSpecStatus,
+} from './openspecVersionFormatters';
+import {
   isSafeExternalHttpUrl,
   normalizeStitchProjectId,
   STITCH_PROJECT_URL_MAX_LENGTH,
@@ -351,6 +356,10 @@ export const RepositoryDetailView: React.FC<RepositoryDetailViewProps> = ({
   }
 
   const statusMeta = getGitHubStatusMeta(repo.github_status);
+  const openSpecStatus = resolveRepositoryOpenSpecStatus(repo);
+  const openSpecMeta = getOpenSpecStatusMeta(openSpecStatus);
+  const OpenSpecIcon = openSpecMeta.icon;
+  const openSpecVersion = formatOpenSpecVersion(repo.openspec_version);
   const safeRepoGithubUrl = resolveSafeExternalUrl(repo.github_url);
   const rawStitchId = repo.stitch_project_id?.trim() || null;
   const rawStitchUrl = repo.stitch_project_url?.trim() || null;
@@ -425,6 +434,15 @@ export const RepositoryDetailView: React.FC<RepositoryDetailViewProps> = ({
               >
                 <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`} />
                 <span>{statusMeta.label}</span>
+              </span>
+              <span
+                data-container="openspec-version-status-badge"
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${openSpecMeta.badgeClass}`}
+              >
+                <OpenSpecIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>
+                  OpenSpec{openSpecVersion ? ` ${openSpecVersion}` : ''} · {openSpecMeta.label}
+                </span>
               </span>
               {branchLabel && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-mono text-[11px] text-slate-700">

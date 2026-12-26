@@ -61,6 +61,18 @@ describe('visual-audit manifest', () => {
     expect(cockpit).toBeDefined();
     expect(cockpit?.requiredContainers).toContain('pipeline-telemetry-section');
   });
+
+  it('includes NPF-43.2 containers in dashboard, change inspect, repositories map, and repository detail', () => {
+    const dashboard = VISUAL_AUDIT_ROUTES.find((entry) => entry.id === '01-dashboard');
+    const changeInspect = VISUAL_AUDIT_ROUTES.find((entry) => entry.id === '06-change-inspect');
+    const reposMap = VISUAL_AUDIT_ROUTES.find((entry) => entry.id === '07-repositories-map');
+    const repoDetail = VISUAL_AUDIT_ROUTES.find((entry) => entry.id === '08-repository-detail');
+
+    expect(dashboard?.requiredContainers).toContain('openspec-version-status-badge');
+    expect(changeInspect?.requiredContainers).toContain('change-dependencies-panel');
+    expect(reposMap?.requiredContainers).toContain('openspec-version-status-badge');
+    expect(repoDetail?.requiredContainers).toContain('openspec-version-status-badge');
+  });
 });
 
 describe('buildVisualAuditReport', () => {
