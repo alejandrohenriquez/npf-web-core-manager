@@ -33,7 +33,7 @@
    id="Grid1"
    x="0"
    y="0"
-   style="fill:#6699cc">
+   style="fill:#38bdf8">
       <g
    id="g63950-5">
         <rect
@@ -58,6 +58,21 @@
    patternTransform="translate(32,32)"
    x="0"
    y="0" />
+    <linearGradient
+   id="bgGrad"
+   x1="0"
+   y1="0"
+   x2="1"
+   y2="1">
+      <stop
+   offset="0%"
+   stop-color="#0f172a"
+   id="bgGradStop1" />
+      <stop
+   offset="100%"
+   stop-color="#080e1a"
+   id="bgGradStop2" />
+    </linearGradient>
   </defs>
   <g
    id="layer1"
@@ -70,7 +85,7 @@
    height="512"
    rx="100"
    ry="100"
-   style="display:inline;fill:#034f96;fill-opacity:1;stroke:none" />
+   style="display:inline;fill:url(#bgGrad);fill-opacity:1;stroke:none" />
     <rect
    id="rect1-1"
    x="0"
@@ -80,7 +95,7 @@
    rx="100"
    ry="100"
    clip-path="url(#clipBase)"
-   style="display:inline;opacity:0.4;fill:url(#pattern11);stroke:none" />
+   style="display:inline;opacity:0.14;fill:url(#pattern11);stroke:none" />
     <rect
    id="rect1-1-6"
    x="20"
@@ -89,7 +104,7 @@
    height="472"
    rx="80"
    ry="80"
-   style="display:inline;fill:none;stroke:#ffffff;stroke-width:12;stroke-linecap:round;stroke-linejoin:round;stroke-opacity:1" />
+   style="display:inline;fill:none;stroke:#38bdf8;stroke-width:10;stroke-linecap:round;stroke-linejoin:round;stroke-opacity:0.85" />
   </g>
   <g
    id="layer2"
@@ -99,12 +114,12 @@
       <path
    id="tower-01-roof"
    d="M 94.00,246.47 A 4,4 0 0,1 96.21,242.89 L 188.21,196.89 A 4,4 0 0,1 194.00,200.47 L 194.00,222.83 A 4,4 0 0,1 191.79,226.41 L 99.79,272.41 A 4,4 0 0,1 94.00,268.83 Z"
-   fill="#ffffff"
+   fill="#38bdf8"
    stroke="none" />
       <path
    id="tower-01-wall"
    d="M 94.00,291.19 A 4,4 0 0,1 96.21,287.61 L 188.21,241.61 A 4,4 0 0,1 194.00,245.19 L 194.00,398.00 A 4,4 0 0,1 190.00,402.00 L 98.00,402.00 A 4,4 0 0,1 94.00,398.00 Z"
-   fill="#ffffff"
+   fill="#f8fafc"
    stroke="none" />
     </g>
     <g
@@ -112,12 +127,12 @@
       <path
    id="tower-02-roof"
    d="M 206.00,246.47 A 4,4 0 0,1 208.21,242.89 L 300.21,196.89 A 4,4 0 0,1 306.00,200.47 L 306.00,222.83 A 4,4 0 0,1 303.79,226.41 L 211.79,272.41 A 4,4 0 0,1 206.00,268.83 Z"
-   fill="#ffffff"
+   fill="#38bdf8"
    stroke="none" />
       <path
    id="tower-02-wall"
    d="M 206.00,291.19 A 4,4 0 0,1 208.21,287.61 L 300.21,241.61 A 4,4 0 0,1 306.00,245.19 L 306.00,398.00 A 4,4 0 0,1 302.00,402.00 L 287.00,402.00 A 3,3 0 0,1 284.00,399.00 L 284.00,342.00 A 6,6 0 0,0 278.00,336.00 L 234.00,336.00 A 6,6 0 0,0 228.00,342.00 L 228.00,399.00 A 3,3 0 0,1 225.00,402.00 L 210.00,402.00 A 4,4 0 0,1 206.00,398.00 Z"
-   fill="#ffffff"
+   fill="#f8fafc"
    stroke="none" />
       <rect
    id="tower-02-door"
@@ -127,7 +142,7 @@
    height="54"
    rx="3"
    ry="3"
-   fill="#ffffff"
+   fill="#38bdf8"
    stroke="none" />
     </g>
     <g
@@ -135,22 +150,22 @@
       <path
    id="chimney-band-1"
    d="M 339.74,85.73 A 4,4 0 0,1 343.73,82.00 L 392.27,82.00 A 4,4 0 0,1 396.26,85.73 L 397.36,101.73 A 4,4 0 0,1 393.37,106.00 L 342.63,106.00 A 4,4 0 0,1 338.64,101.73 Z"
-   fill="#ffffff"
+   fill="#38bdf8"
    stroke="none" />
       <path
    id="chimney-band-2"
    d="M 337.27,121.73 A 4,4 0 0,1 341.26,118.00 L 394.74,118.00 A 4,4 0 0,1 398.73,121.73 L 399.56,133.73 A 4,4 0 0,1 395.57,138.00 L 340.43,138.00 A 4,4 0 0,1 336.44,133.73 Z"
-   fill="#ffffff"
+   fill="#38bdf8"
    stroke="none" />
       <path
    id="chimney-body"
    d="M 335.07,153.73 A 4,4 0 0,1 339.06,150.00 L 396.94,150.00 A 4,4 0 0,1 400.93,153.73 L 417.71,397.73 A 4,4 0 0,1 413.72,402.00 L 322.28,402.00 A 4,4 0 0,1 318.29,397.73 Z"
-   fill="#ffffff"
+   fill="#f8fafc"
    stroke="none" />
       <path
    d="m -66.190055,21 v -42 h 8.04 l 24.78,30.24 h -3.9 V -21 h 9.6 v 42 h -7.98 l -24.84,-30.24 h 3.9 V 21 Z m 54.220033,-6.24 v -7.5 l 25.74,-9.36 v 4.2 l -25.74,-9.36 v -7.5 l 28.56,10.86 V 3.9 Z M 32.230034,21 v -42 h 18.18 q 5.64,0 9.72,1.86 4.08,1.8 6.3,5.22 2.22,3.42 2.22,8.16 0,4.68 -2.22,8.1 -2.22,3.42 -6.3,5.28 -4.08,1.8 -9.72,1.8 h -12.78 l 4.32,-4.38 V 21 Z m 9.72,-14.88 -4.32,-4.62 h 12.24 q 4.5,0 6.72,-1.92 2.22,-1.92 2.22,-5.34 0,-3.48 -2.22,-5.4 -2.22,-1.92 -6.72,-1.92 h -12.24 l 4.32,-4.62 z"
    id="chimney-text"
-   style="font-weight:bold;font-size:60px;font-family:Montserrat, sans-serif;-inkscape-font-specification:'Montserrat, Bold';text-align:center;letter-spacing:7px;text-anchor:middle;fill:#034f96"
+   style="font-weight:bold;font-size:60px;font-family:Montserrat, sans-serif;-inkscape-font-specification:'Montserrat, Bold';text-align:center;letter-spacing:7px;text-anchor:middle;fill:#0b1220"
    transform="rotate(-90,323,-45)"
    aria-label="N&gt;P" />
     </g>
@@ -162,7 +177,7 @@
    height="16"
    rx="4"
    ry="4"
-   fill="#ffffff"
+   fill="#f8fafc"
    stroke="none" />
   </g>
 </svg>
