@@ -1,6 +1,10 @@
 name: SemVer Release
 
 on:
+  pull_request:
+    branches:
+      - develop
+      - main
   push:
     branches:
       - main
@@ -20,8 +24,64 @@ permissions:
   contents: write
 
 jobs:
-  semver:
-    if: "!contains(github.event.head_commit.message, '[skip ci]') && github.actor != 'github-actions[bot]'"
+  verify:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+
+      - name: Install dependencies and verify build
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
+  tag-release:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify version coherence and tag idempotently
+        shell: pwsh
+        run: |
+          $version = (./script/semver.ps1 -Action show | Select-Object -Last 1).Trim()
+          $versionTs = Get-Content -Raw "src/version.ts"
+          if ($versionTs -notmatch "APP_VERSION\s*=\s*'([^']+)'") {
+            throw "No se encontró APP_VERSION en src/version.ts"
+          }
+          $tsVersion = $Matches[1]
+          if ($version -ne $tsVersion) {
+            throw "Versión divergente: package.json=$version vs src/version.ts=$tsVersion"
+          }
+          $tag = "v$version"
+          $existing = git ls-remote --tags origin "refs/tags/$tag"
+          if ([string]::IsNullOrWhiteSpace($existing)) {
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a $tag -m "Release $tag"
+            git push origin $tag
+            Write-Host "Tag $tag publicado en main."
+          } else {
+            Write-Host "Tag $tag ya existe en origin; sin cambios."
+          }
+
+  manual-bump:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
 
     steps:
@@ -45,23 +105,8 @@ jobs:
         id: bump
         shell: pwsh
         run: |
-          $commitMsg = '${{ github.event.head_commit.message }}'
-          $dispatchBump = '${{ inputs.bump }}'
-
-          if (-not [string]::IsNullOrWhiteSpace($dispatchBump)) {
-            $part = $dispatchBump
-          }
-          elseif ($commitMsg -match '(?m)(BREAKING CHANGE|^[a-z]+(\([^)]+\))?!:)') {
-            $part = "major"
-          }
-          elseif ($commitMsg -match '^feat(\([^)]+\))?:') {
-            $part = "minor"
-          }
-          else {
-            $part = "patch"
-          }
-
-          Write-Host "Aplicando incremento SemVer: $part"
+          $part = '${{ inputs.bump }}'
+          Write-Host "Aplicando incremento SemVer manual: $part"
           $newVersion = (./script/semver.ps1 -Action bump -Part $part | Select-Object -Last 1).Trim()
           "version=$newVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
